@@ -1,0 +1,8 @@
+.git
+.github
+web
+data
+*.md
+.env
+.env.*
+bin

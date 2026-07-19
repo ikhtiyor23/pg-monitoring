@@ -1,0 +1,47 @@
+# Dev-only override: a demo PostgreSQL target with pg_stat_statements enabled
+# and a pgbench load generator, so the monitoring stack has something to watch.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# Then add a target in the UI pointing at host "demo-postgres", port 5432,
+# db "demo", user "demo", password "demo".
+services:
+  demo-postgres:
+    image: postgres:17
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_preload_libraries=pg_stat_statements"
+      - "-c"
+      - "pg_stat_statements.track=all"
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d demo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "5433:5432"
+
+  # Initializes pg_stat_statements + pgbench schema, then runs a steady load.
+  pgbench:
+    image: postgres:17
+    depends_on:
+      demo-postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: demo
+    entrypoint:
+      - "sh"
+      - "-c"
+      - |
+        set -e
+        psql -h demo-postgres -U demo -d demo -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;"
+        pgbench -h demo-postgres -U demo -d demo -i -s 10
+        echo "pgbench initialized; starting continuous load"
+        pgbench -h demo-postgres -U demo -d demo -c 4 -j 2 -T 86400 -P 10
+    restart: unless-stopped

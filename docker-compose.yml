@@ -1,0 +1,59 @@
+services:
+  timescaledb:
+    image: timescale/timescaledb:2.17.2-pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pgmon}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pgmon}
+      POSTGRES_DB: ${POSTGRES_DB:-pgmon}
+    volumes:
+      - tsdb-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pgmon} -d ${POSTGRES_DB:-pgmon}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      args:
+        BINARY: api
+    env_file: .env
+    environment:
+      STORE_DSN: postgres://${POSTGRES_USER:-pgmon}:${POSTGRES_PASSWORD:-pgmon}@timescaledb:5432/${POSTGRES_DB:-pgmon}?sslmode=disable
+      API_ADDR: ":8080"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  collector:
+    build:
+      context: .
+      args:
+        BINARY: collector
+    env_file: .env
+    environment:
+      STORE_DSN: postgres://${POSTGRES_USER:-pgmon}:${POSTGRES_PASSWORD:-pgmon}@timescaledb:5432/${POSTGRES_DB:-pgmon}?sslmode=disable
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      api:
+        condition: service_started
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      - "8081:80"
+    restart: unless-stopped
+
+volumes:
+  tsdb-data:

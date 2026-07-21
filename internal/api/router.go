@@ -10,9 +10,14 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
+	"github.com/ikhtiyor23/pg-monitoring/internal/advancedhttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/auth"
 	"github.com/ikhtiyor23/pg-monitoring/internal/authhttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/crypto"
+	"github.com/ikhtiyor23/pg-monitoring/internal/metricshttp"
+	"github.com/ikhtiyor23/pg-monitoring/internal/queryhttp"
+	"github.com/ikhtiyor23/pg-monitoring/internal/schemahttp"
+	"github.com/ikhtiyor23/pg-monitoring/internal/sessionhttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
 	"github.com/ikhtiyor23/pg-monitoring/internal/target"
 	"github.com/ikhtiyor23/pg-monitoring/internal/targethttp"
@@ -52,7 +57,18 @@ func NewRouter(d Deps) http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAuth(d.JWTSecret))
 			r.Route("/targets", func(r chi.Router) {
+				// P1: target CRUD + connection test.
 				targethttp.RegisterTargets(r, d.Store, d.Cipher, d.Registry)
+				// P2: stored metric history + latest.
+				metricshttp.RegisterMetrics(r, d.Store)
+				// P3: slow queries + EXPLAIN (live against target).
+				queryhttp.RegisterQueries(r, d.Store, d.Registry)
+				// P4: schema / table / index / bloat explorer (live).
+				schemahttp.RegisterSchema(r, d.Store, d.Registry)
+				// P5: sessions + locks + cancel/terminate (live).
+				sessionhttp.RegisterSessions(r, d.Store, d.Registry)
+				// P6: replication, vacuum, wait events, config, health (live).
+				advancedhttp.RegisterAdvanced(r, d.Store, d.Registry)
 			})
 		})
 	})

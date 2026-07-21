@@ -90,13 +90,54 @@ target role to be allowed to call `pg_cancel_backend` / `pg_terminate_backend`.
 ## Roadmap
 
 - **P0** ✅ Scaffold: compose, migrations, CI, skeleton api/collector/web.
-- **P1** Target management + app auth.
-- **P2** Collector + live metrics dashboard.
-- **P3** Slow query analysis + EXPLAIN.
-- **P4** Schema / table / index / bloat explorer.
-- **P5** Sessions + lock blocking tree + cancel/terminate.
-- **P6** Replication, vacuum/wraparound, wait events, config inspector, health score.
+- **P1** ✅ Target management + app auth.
+- **P2** ✅ Collector + metric history API. *(dashboard UI pending)*
+- **P3** ✅ Slow query analysis + EXPLAIN.
+- **P4** ✅ Schema / table / index / bloat explorer.
+- **P5** ✅ Sessions + lock blocking tree + cancel/terminate.
+- **P6** ✅ Replication, vacuum/wraparound, wait events, config inspector, health score.
+- **Next** UI for P2-P6: the API surface below is complete, the SPA still only
+  ships login + target management.
 - **Later** Alerting (thresholds → Slack/email/webhook).
+
+## API
+
+Everything below is mounted under `/api` and requires a bearer token, except
+`/api/health` and `/api/auth/login`.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET    | `/health` | app liveness (store ping) |
+| POST   | `/auth/login` | exchange credentials for a JWT |
+| GET/POST/PUT/DELETE | `/targets`, `/targets/{id}` | target CRUD |
+| POST   | `/targets/test`, `/targets/{id}/test` | connectivity test |
+| GET    | `/targets/{id}/metrics?metric=&from=&to=&step=` | stored time series |
+| GET    | `/targets/{id}/latest` | latest sample per (metric, database) |
+| GET    | `/targets/{id}/statements?limit=` | pg_stat_statements top-N |
+| POST   | `/targets/{id}/statements/reset` | reset query statistics |
+| POST   | `/targets/{id}/explain` | EXPLAIN / EXPLAIN ANALYZE (single DML statement) |
+| GET    | `/targets/{id}/databases` | databases + size |
+| GET    | `/targets/{id}/tables` | tables: size breakdown, tuples, vacuum times |
+| GET    | `/targets/{id}/indexes` | indexes + scan counts |
+| GET    | `/targets/{id}/indexes/unused` | never-scanned, non-constraint indexes |
+| GET    | `/targets/{id}/indexes/duplicate` | redundant index groups |
+| GET    | `/targets/{id}/bloat/tables` | estimated table bloat |
+| GET    | `/targets/{id}/sessions` | live backends |
+| GET    | `/targets/{id}/blocking` | lock waits: flat edges + blocking tree |
+| POST   | `/targets/{id}/sessions/{pid}/cancel` | cancel the backend's query |
+| POST   | `/targets/{id}/sessions/{pid}/terminate` | disconnect the backend |
+| GET    | `/targets/{id}/replication` | connected standbys + lag |
+| GET    | `/targets/{id}/replication/slots` | slots + retained WAL |
+| GET    | `/targets/{id}/vacuum/progress` | in-flight VACUUMs |
+| GET    | `/targets/{id}/vacuum/needed` | tables by dead tuples |
+| GET    | `/targets/{id}/vacuum/xid-age` | wraparound risk per relation |
+| GET    | `/targets/{id}/wait-events` | waiting backends by wait event |
+| GET    | `/targets/{id}/settings?non_default=1` | pg_settings inspector |
+| GET    | `/targets/{id}/health` | derived 0-100 health score |
+
+The replication views call `pg_current_wal_lsn()`, which is primary-only; on a
+standby they answer `409` instead of a generic error. Catalog-scoped views
+(tables, indexes, bloat, xid-age) only see the database in the target's DSN.
 
 ## License
 

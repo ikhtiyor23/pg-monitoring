@@ -1,19 +1,25 @@
 // Command collector scrapes target PostgreSQL instances on a schedule and
 // writes samples into the app's TimescaleDB store.
 //
-// P0: skeleton that connects to the store and idles. The scraper framework is
-// implemented in P2.
+// It reads the target list and per-target credentials from the store, opens a
+// pooled connection to each enabled target, scrapes the version-aware metric
+// catalog, and bulk-inserts the results. Schema migrations are owned by the api
+// binary and are NOT run here.
 package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/ikhtiyor23/pg-monitoring/internal/collect"
 	"github.com/ikhtiyor23/pg-monitoring/internal/config"
+	"github.com/ikhtiyor23/pg-monitoring/internal/crypto"
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
+	"github.com/ikhtiyor23/pg-monitoring/internal/target"
 )
 
 func main() {
@@ -31,9 +37,19 @@ func main() {
 	}
 	defer st.Close()
 
-	log.Printf("collector started (metrics=%s, statements=%s); scraper implemented in P2",
-		cfg.ScrapeMetrics, cfg.ScrapeStatements)
+	cipher, err := crypto.New(cfg.MasterKey)
+	if err != nil {
+		log.Fatalf("crypto: %v", err)
+	}
 
-	<-ctx.Done()
+	registry := target.New(st.GetTarget, cipher.Decrypt)
+	defer registry.CloseAll()
+
+	sc := collect.NewScheduler(st, registry)
+
+	log.Printf("collector started (metrics interval=%s)", cfg.ScrapeMetrics)
+	if err := sc.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		log.Fatalf("scheduler: %v", err)
+	}
 	log.Println("collector shutting down")
 }

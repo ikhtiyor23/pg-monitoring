@@ -10,7 +10,7 @@ const ReplicationSQL = `SELECT
     pid,
     usename,
     application_name,
-    client_addr,
+    client_addr::text,
     state,
     sync_state,
     pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag_bytes,
@@ -41,13 +41,13 @@ type ReplicationStat struct {
 const ReplicationSlotsSQL = `SELECT
     slot_name,
     active,
-    restart_lsn,
+    restart_lsn::text,
     pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) AS retained_bytes
 FROM pg_replication_slots
 ORDER BY slot_name`
 
 // ReplicationSlot is one row of ReplicationSlotsSQL. Nullable columns use
-// pointers; restart_lsn is rendered as text (pg_lsn) by the caller.
+// pointers; restart_lsn (pg_lsn) is cast to text in the query.
 type ReplicationSlot struct {
 	SlotName      string
 	Active        bool

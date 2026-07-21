@@ -10,7 +10,7 @@ const ActiveSessionsSQL = `SELECT
     datname,
     usename,
     application_name,
-    client_addr,
+    client_addr::text,
     state,
     wait_event_type,
     wait_event,
@@ -30,7 +30,7 @@ type ActiveSession struct {
 	Datname         *string
 	Usename         *string
 	ApplicationName string
-	ClientAddr      *string // inet rendered as text by the caller
+	ClientAddr      *string // inet, cast to text in the query
 	State           *string
 	WaitEventType   *string
 	WaitEvent       *string
@@ -41,3 +41,14 @@ type ActiveSession struct {
 	Duration        *time.Duration
 	Query           string
 }
+
+// CancelBackendSQL asks a backend to abort its current query, leaving the
+// session (and its transaction) alive. Takes the pid as $1 and returns whether
+// the signal was delivered.
+const CancelBackendSQL = `SELECT pg_cancel_backend($1)`
+
+// TerminateBackendSQL disconnects a backend entirely, rolling back its open
+// transaction. Takes the pid as $1 and returns whether the signal was
+// delivered. Strictly more disruptive than CancelBackendSQL, so callers should
+// prefer cancelling first.
+const TerminateBackendSQL = `SELECT pg_terminate_backend($1)`

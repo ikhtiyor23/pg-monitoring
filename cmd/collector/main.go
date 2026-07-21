@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -18,6 +19,7 @@ import (
 	"github.com/ikhtiyor23/pg-monitoring/internal/collect"
 	"github.com/ikhtiyor23/pg-monitoring/internal/config"
 	"github.com/ikhtiyor23/pg-monitoring/internal/crypto"
+	"github.com/ikhtiyor23/pg-monitoring/internal/logging"
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
 	"github.com/ikhtiyor23/pg-monitoring/internal/target"
 )
@@ -25,31 +27,39 @@ import (
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
+		// No configured logger exists yet, so this one failure reports through
+		// the standard logger.
 		log.Fatalf("config: %v", err)
 	}
+
+	logger := logging.New(cfg.LogLevel, cfg.LogFormat)
+	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	st, err := store.Open(ctx, cfg.StoreDSN)
 	if err != nil {
-		log.Fatalf("store: %v", err)
+		logger.Error("open store", "err", err)
+		os.Exit(1)
 	}
 	defer st.Close()
 
 	cipher, err := crypto.New(cfg.MasterKey)
 	if err != nil {
-		log.Fatalf("crypto: %v", err)
+		logger.Error("crypto", "err", err)
+		os.Exit(1)
 	}
 
 	registry := target.New(st.GetTarget, cipher.Decrypt, cfg.TargetPool)
 	defer registry.CloseAll()
 
-	sc := collect.NewScheduler(st, registry)
+	sc := collect.NewScheduler(st, registry, logger)
 
-	log.Printf("collector started (metrics interval=%s)", cfg.ScrapeMetrics)
+	logger.Info("collector started", "metrics_interval", cfg.ScrapeMetrics.String())
 	if err := sc.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		log.Fatalf("scheduler: %v", err)
+		logger.Error("scheduler", "err", err)
+		os.Exit(1)
 	}
-	log.Println("collector shutting down")
+	logger.Info("collector shutting down")
 }

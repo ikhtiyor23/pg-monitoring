@@ -36,6 +36,11 @@ type Config struct {
 
 	// TargetPool bounds what monitoring may cost each watched database.
 	TargetPool target.PoolOptions
+
+	// LogLevel is debug|info|warn|error. LogFormat is json|text; text exists
+	// so the dev stack stays readable by eye.
+	LogLevel  string
+	LogFormat string
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -67,6 +72,9 @@ func Load() (*Config, error) {
 	c.ScrapeStatements = time.Duration(envInt("SCRAPE_INTERVAL_STATEMENTS", 60)) * time.Second
 
 	c.CORSOrigins = splitList(env("CORS_ORIGINS", ""))
+
+	c.LogLevel = env("LOG_LEVEL", "info")
+	c.LogFormat = env("LOG_FORMAT", "json")
 
 	pool := target.DefaultPoolOptions()
 	pool.MaxConns = int32(envInt("TARGET_MAX_CONNS", int(pool.MaxConns)))

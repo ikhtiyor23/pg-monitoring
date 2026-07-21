@@ -3,6 +3,7 @@ package api
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/ikhtiyor23/pg-monitoring/internal/auth"
 	"github.com/ikhtiyor23/pg-monitoring/internal/authhttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/crypto"
+	"github.com/ikhtiyor23/pg-monitoring/internal/logging"
 	"github.com/ikhtiyor23/pg-monitoring/internal/metricshttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/queryhttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/schemahttp"
@@ -35,12 +37,16 @@ type Deps struct {
 	// no CORS middleware at all, which is correct for the shipped deployment
 	// where nginx serves the UI and proxies /api from the same origin.
 	CORSOrigins []string
+
+	// Logger receives one record per request. Required.
+	Logger *slog.Logger
 }
 
 // NewRouter builds the top-level /api router.
 func NewRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	r.Use(logging.Middleware(d.Logger))
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))

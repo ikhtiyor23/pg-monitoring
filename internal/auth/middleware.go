@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ikhtiyor23/pg-monitoring/internal/httputil"
+	"github.com/ikhtiyor23/pg-monitoring/internal/logging"
 )
 
 // ctxKey is an unexported type for context keys defined in this package so they
@@ -31,6 +32,7 @@ func RequireAuth(secret []byte) func(http.Handler) http.Handler {
 				httputil.WriteErr(w, http.StatusUnauthorized, "invalid or expired token")
 				return
 			}
+			logging.SetUser(r.Context(), email)
 			ctx := context.WithValue(r.Context(), emailKey, email)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

@@ -2,7 +2,7 @@ package collect
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -24,17 +24,19 @@ const (
 type Scheduler struct {
 	store *store.Store
 	reg   *target.Registry
+	log   *slog.Logger
 
 	mu      sync.Mutex
 	workers map[int64]context.CancelFunc
 }
 
 // NewScheduler returns a Scheduler backed by the given store and connection
-// registry.
-func NewScheduler(s *store.Store, reg *target.Registry) *Scheduler {
+// registry, logging through log.
+func NewScheduler(s *store.Store, reg *target.Registry, log *slog.Logger) *Scheduler {
 	return &Scheduler{
 		store:   s,
 		reg:     reg,
+		log:     log,
 		workers: make(map[int64]context.CancelFunc),
 	}
 }
@@ -64,7 +66,7 @@ func (sc *Scheduler) reconcile(ctx context.Context) {
 	if err != nil {
 		// Transient store errors must not kill the loop; try again next tick.
 		if ctx.Err() == nil {
-			log.Printf("collector: list targets: %v", err)
+			sc.log.Error("list targets", "err", err)
 		}
 		return
 	}
@@ -84,7 +86,7 @@ func (sc *Scheduler) reconcile(ctx context.Context) {
 		if _, ok := wanted[id]; !ok {
 			cancel()
 			delete(sc.workers, id)
-			log.Printf("collector: stopped worker for target %d", id)
+			sc.log.Info("worker stopped", "target_id", id)
 		}
 	}
 
@@ -97,7 +99,7 @@ func (sc *Scheduler) reconcile(ctx context.Context) {
 		sc.workers[id] = cancel
 		interval := scrapeInterval(intervalSec)
 		go sc.runWorker(wctx, id, interval)
-		log.Printf("collector: started worker for target %d (interval %s)", id, interval)
+		sc.log.Info("worker started", "target_id", id, "interval", interval.String())
 	}
 }
 
@@ -126,13 +128,13 @@ func (sc *Scheduler) runWorker(ctx context.Context, id int64, interval time.Dura
 	scrapeOnce := func() {
 		pool, err := sc.reg.Get(ctx, id)
 		if err != nil {
-			log.Printf("collector: target %d: get pool: %v", id, err)
+			sc.log.Error("get pool", "target_id", id, "err", err)
 			return
 		}
 		if !haveVer {
 			v, err := DetectVersion(ctx, pool)
 			if err != nil {
-				log.Printf("collector: target %d: detect version: %v", id, err)
+				sc.log.Error("detect version", "target_id", id, "err", err)
 				return
 			}
 			versionNum = v
@@ -140,11 +142,11 @@ func (sc *Scheduler) runWorker(ctx context.Context, id int64, interval time.Dura
 		}
 		samples, err := ScrapeMetrics(ctx, pool, id, versionNum, time.Now())
 		if err != nil {
-			log.Printf("collector: target %d: scrape: %v", id, err)
+			sc.log.Error("scrape", "target_id", id, "err", err)
 			// Fall through: insert whatever partial samples we did collect.
 		}
 		if err := sc.store.InsertSamples(ctx, samples); err != nil {
-			log.Printf("collector: target %d: insert samples: %v", id, err)
+			sc.log.Error("insert samples", "target_id", id, "err", err)
 			return
 		}
 	}

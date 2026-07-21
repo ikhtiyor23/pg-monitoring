@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,6 +16,7 @@ import (
 	"github.com/ikhtiyor23/pg-monitoring/internal/auth"
 	"github.com/ikhtiyor23/pg-monitoring/internal/config"
 	"github.com/ikhtiyor23/pg-monitoring/internal/crypto"
+	"github.com/ikhtiyor23/pg-monitoring/internal/logging"
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
 	"github.com/ikhtiyor23/pg-monitoring/internal/target"
 )
@@ -22,31 +24,40 @@ import (
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
+		// No configured logger exists yet, so this one failure reports through
+		// the standard logger.
 		log.Fatalf("config: %v", err)
 	}
+
+	logger := logging.New(cfg.LogLevel, cfg.LogFormat)
+	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	st, err := store.Open(ctx, cfg.StoreDSN)
 	if err != nil {
-		log.Fatalf("store: %v", err)
+		logger.Error("open store", "err", err)
+		os.Exit(1)
 	}
 	defer st.Close()
 
 	if err := st.Migrate(ctx); err != nil {
-		log.Fatalf("migrate: %v", err)
+		logger.Error("migrate", "err", err)
+		os.Exit(1)
 	}
-	log.Println("migrations applied")
+	logger.Info("migrations applied")
 
 	cipher, err := crypto.New(cfg.MasterKey)
 	if err != nil {
-		log.Fatalf("cipher: %v", err)
+		logger.Error("cipher", "err", err)
+		os.Exit(1)
 	}
 
 	// Bootstrap the admin user on first run.
 	if err := auth.Bootstrap(ctx, st, cfg.AdminEmail, cfg.AdminPassword); err != nil {
-		log.Fatalf("bootstrap admin: %v", err)
+		logger.Error("bootstrap admin", "err", err)
+		os.Exit(1)
 	}
 
 	// Connection registry for target databases; decrypts creds on demand.
@@ -59,6 +70,7 @@ func main() {
 		Registry:    registry,
 		JWTSecret:   cfg.JWTSecret,
 		CORSOrigins: cfg.CORSOrigins,
+		Logger:      logger,
 	})
 
 	srv := &http.Server{
@@ -68,14 +80,15 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("api listening on %s", cfg.APIAddr)
+		logger.Info("api listening", "addr", cfg.APIAddr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("http: %v", err)
+			logger.Error("http server", "err", err)
+			os.Exit(1)
 		}
 	}()
 
 	<-ctx.Done()
-	log.Println("shutting down")
+	logger.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)

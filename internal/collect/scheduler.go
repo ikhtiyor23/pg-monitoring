@@ -2,7 +2,9 @@ package collect
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"math/rand"
 	"sync"
 	"time"
 
@@ -118,62 +120,101 @@ func (sc *Scheduler) stopAll() {
 	}
 }
 
-// runWorker scrapes a single target on its own ticker until ctx is cancelled.
-// Every per-tick error is logged and swallowed so an unreachable target or an
-// un-migrated schema never stops the worker or the process.
+// runWorker scrapes a single target until ctx is cancelled. Every per-tick
+// error is recorded and swallowed so an unreachable target never stops the
+// worker or the process; consecutive failures lengthen the delay so a target
+// that is down does not get hammered at full rate.
 func (sc *Scheduler) runWorker(ctx context.Context, id int64, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
 	var (
-		versionNum int
-		haveVer    bool
+		versionNum   int
+		haveVer      bool
+		sinceVerScan int
+		failures     int
+		lastSuccess  time.Time
+		lastErr      string
 	)
 
-	scrapeOnce := func() {
+	// scrapeOnce returns the error to record, or nil on success.
+	scrapeOnce := func() error {
 		start := time.Now()
 		sc.stats.Inc(selfstat.CollectorScrapes)
 		defer func() { sc.stats.Observe(selfstat.CollectorScrapeDuration, time.Since(start)) }()
 
 		pool, err := sc.reg.Get(ctx, id)
 		if err != nil {
-			sc.stats.Inc(selfstat.CollectorScrapeErrors)
-			sc.log.Error("get pool", "target_id", id, "err", err)
-			return
+			// A new pool means a possibly different server, so the cached
+			// version must not survive the reconnect.
+			haveVer = false
+			return fmt.Errorf("get pool: %w", err)
 		}
-		if !haveVer {
+		if !haveVer || sinceVerScan >= VersionRefreshEvery {
 			v, err := DetectVersion(ctx, pool)
 			if err != nil {
-				sc.stats.Inc(selfstat.CollectorScrapeErrors)
-				sc.log.Error("detect version", "target_id", id, "err", err)
-				return
+				return fmt.Errorf("detect version: %w", err)
 			}
 			versionNum = v
 			haveVer = true
+			sinceVerScan = 0
 		}
-		samples, err := ScrapeMetrics(ctx, pool, id, versionNum, time.Now())
-		if err != nil {
-			sc.stats.Inc(selfstat.CollectorScrapeErrors)
-			sc.log.Error("scrape", "target_id", id, "err", err)
-			// Fall through: insert whatever partial samples we did collect.
-		}
+
+		samples, scrapeErr := ScrapeMetrics(ctx, pool, id, versionNum, time.Now())
+
 		writeStart := time.Now()
 		if err := sc.store.InsertSamples(ctx, samples); err != nil {
-			sc.stats.Inc(selfstat.CollectorScrapeErrors)
-			sc.log.Error("insert samples", "target_id", id, "err", err)
-			return
+			return fmt.Errorf("insert samples: %w", err)
 		}
 		sc.stats.Observe(selfstat.StoreWriteDuration, time.Since(writeStart))
 		sc.stats.Add(selfstat.CollectorSamplesWritten, float64(len(samples)))
+
+		// A partial scrape counts as a failure even though its samples were
+		// stored: the target is not fully observable and somebody should know.
+		if scrapeErr != nil {
+			return fmt.Errorf("scrape: %w", scrapeErr)
+		}
+		sinceVerScan++
+		return nil
 	}
 
-	scrapeOnce()
 	for {
+		now := time.Now().UTC()
+		if err := scrapeOnce(); err != nil {
+			failures++
+			lastErr = err.Error()
+			sc.stats.Inc(selfstat.CollectorScrapeErrors)
+			sc.log.Error("scrape failed",
+				"target_id", id, "consecutive_failures", failures, "err", err)
+		} else {
+			failures = 0
+			lastErr = ""
+			lastSuccess = now
+		}
+
+		delay := BackoffDelay(interval, failures, rand.Float64())
+		next := time.Now().UTC().Add(delay)
+
+		st := store.TargetStatus{
+			TargetID:            id,
+			Status:              DeriveStatus(failures, lastSuccess, now),
+			ConsecutiveFailures: failures,
+			LastError:           lastErr,
+			LastAttemptAt:       now,
+			NextAttemptAt:       &next,
+			ServerVersionNum:    versionNum,
+		}
+		if !lastSuccess.IsZero() {
+			ls := lastSuccess
+			st.LastSuccessAt = &ls
+		}
+		if err := sc.store.UpsertTargetStatus(ctx, st); err != nil && ctx.Err() == nil {
+			sc.log.Error("upsert target status", "target_id", id, "err", err)
+		}
+
+		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
-			scrapeOnce()
+		case <-timer.C:
 		}
 	}
 }

@@ -12,9 +12,11 @@ import (
 	"errors"
 	"log"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/ikhtiyor23/pg-monitoring/internal/collect"
 	"github.com/ikhtiyor23/pg-monitoring/internal/config"
@@ -62,6 +64,25 @@ func main() {
 			logger.Error("self metrics flusher", "err", err)
 		}
 	}()
+
+	if cfg.MetricsAddr != "" {
+		metricsSrv := &http.Server{
+			Addr:              cfg.MetricsAddr,
+			Handler:           selfstat.PromHandler(stats),
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		go func() {
+			logger.Info("metrics listening", "addr", cfg.MetricsAddr)
+			if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("metrics server", "err", err)
+			}
+		}()
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = metricsSrv.Shutdown(shutdownCtx)
+		}()
+	}
 
 	sc := collect.NewScheduler(st, registry, logger, stats)
 

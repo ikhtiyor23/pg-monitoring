@@ -45,6 +45,10 @@ type Config struct {
 	// SelfMetricsInterval is how often each process writes its own metrics
 	// into the store under metrics.SelfTargetID.
 	SelfMetricsInterval time.Duration
+
+	// MetricsAddr, when set, starts a second listener serving the process's
+	// own metrics in Prometheus text format. Empty means off.
+	MetricsAddr string
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -81,6 +85,7 @@ func Load() (*Config, error) {
 	c.LogFormat = env("LOG_FORMAT", "json")
 
 	c.SelfMetricsInterval = time.Duration(envInt("SELF_METRICS_INTERVAL_SECONDS", 30)) * time.Second
+	c.MetricsAddr = env("METRICS_ADDR", "")
 
 	pool := target.DefaultPoolOptions()
 	pool.MaxConns = int32(envInt("TARGET_MAX_CONNS", int(pool.MaxConns)))

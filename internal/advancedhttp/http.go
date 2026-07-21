@@ -341,7 +341,7 @@ type settingRow struct {
 	Category   string  `json:"category"`
 	Context    string  `json:"context"`
 	Source     string  `json:"source"`
-	BootVal    string  `json:"boot_val"`
+	BootVal    *string `json:"boot_val"`
 	ShortDesc  string  `json:"short_desc"`
 	NonDefault bool    `json:"non_default"`
 }

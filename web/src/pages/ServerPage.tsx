@@ -416,10 +416,12 @@ function SettingsTab({ targetId }: { targetId: number }) {
       key: "default",
       header: "Default",
       render: (s) =>
-        s.non_default ? (
-          <span className="font-mono text-xs text-white/50">{s.boot_val}</span>
-        ) : (
+        !s.non_default ? (
           <span className={pillCls("muted")}>default</span>
+        ) : s.boot_val === null ? (
+          <span className="text-xs text-white/40">no built-in default</span>
+        ) : (
+          <span className="font-mono text-xs text-white/50">{s.boot_val}</span>
         ),
     },
     { key: "source", header: "Source", render: (s) => s.source },

@@ -30,10 +30,13 @@ type VacuumProgress struct {
 // TableXIDAgeSQL returns the frozen-XID age of every ordinary/materialized-view
 // relation in the current database, oldest first. Reads pg_class. A high age
 // approaching autovacuum_freeze_max_age indicates wraparound risk.
+//
+// relkind is the "char" type, which pgx cannot scan into a Go string, so it is
+// cast to text here.
 const TableXIDAgeSQL = `SELECT
     c.oid::regclass::text AS relation,
     age(c.relfrozenxid)   AS xid_age,
-    c.relkind
+    c.relkind::text
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'm')

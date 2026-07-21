@@ -17,7 +17,10 @@ const SettingsSQL = `SELECT
 FROM pg_settings
 ORDER BY category, name`
 
-// Setting is one row of SettingsSQL. Unit is nullable (many settings have none).
+// Setting is one row of SettingsSQL. Unit is nullable (many settings have
+// none) and so is boot_val: parameters whose default is decided at initdb time
+// rather than compiled in — config_file, data_directory, hba_file, ident_file,
+// external_pid_file, timezone_abbreviations — report no boot value at all.
 type Setting struct {
 	Name       string
 	Setting    string
@@ -25,7 +28,7 @@ type Setting struct {
 	Category   string
 	Context    string
 	Source     string
-	BootVal    string
+	BootVal    *string
 	ShortDesc  string
 	NonDefault bool
 }

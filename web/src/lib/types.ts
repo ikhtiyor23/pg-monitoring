@@ -201,7 +201,10 @@ export interface Setting {
   category: string;
   context: string;
   source: string;
-  boot_val: string;
+  // Null for parameters whose default is decided at initdb time (config_file,
+  // data_directory, hba_file, ident_file, external_pid_file,
+  // timezone_abbreviations).
+  boot_val: string | null;
   short_desc: string;
   non_default: boolean;
 }

@@ -42,7 +42,7 @@ func main() {
 		log.Fatalf("crypto: %v", err)
 	}
 
-	registry := target.New(st.GetTarget, cipher.Decrypt)
+	registry := target.New(st.GetTarget, cipher.Decrypt, cfg.TargetPool)
 	defer registry.CloseAll()
 
 	sc := collect.NewScheduler(st, registry)

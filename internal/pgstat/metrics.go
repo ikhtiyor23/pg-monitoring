@@ -63,11 +63,11 @@ type ConnectionsByState struct {
 // from pg_stat_checkpointer, on older versions from pg_stat_bgwriter. The
 // struct field names use the modern (PG17) vocabulary.
 type CheckpointMetrics struct {
-	NumTimed      int64   // PG17 num_timed        / <=16 checkpoints_timed
-	NumRequested  int64   // PG17 num_requested    / <=16 checkpoints_req
-	WriteTime     float64 // PG17 write_time       / <=16 checkpoint_write_time (ms)
-	SyncTime      float64 // PG17 sync_time        / <=16 checkpoint_sync_time (ms)
-	BuffersWritten int64  // PG17 buffers_written  / <=16 buffers_checkpoint
+	NumTimed       int64   // PG17 num_timed        / <=16 checkpoints_timed
+	NumRequested   int64   // PG17 num_requested    / <=16 checkpoints_req
+	WriteTime      float64 // PG17 write_time       / <=16 checkpoint_write_time (ms)
+	SyncTime       float64 // PG17 sync_time        / <=16 checkpoint_sync_time (ms)
+	BuffersWritten int64   // PG17 buffers_written  / <=16 buffers_checkpoint
 }
 
 // checkpointerSQLv17 reads pg_stat_checkpointer (introduced in PG17), where the

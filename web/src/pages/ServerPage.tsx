@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../lib/api";
 import {
+  getAudit,
   getReplication,
   getReplicationSlots,
   getSettings,
@@ -11,6 +12,7 @@ import {
   getXIDAge,
 } from "../lib/pgapi";
 import type {
+  AuditEntry,
   ReplicationSlot,
   ReplicationStat,
   Setting,
@@ -19,7 +21,14 @@ import type {
   WaitEvent,
   XIDAge,
 } from "../lib/types";
-import { humanBytes, humanDuration, humanNumber, percent, timeAgo } from "../lib/format";
+import {
+  humanBytes,
+  humanDuration,
+  humanNumber,
+  localTime,
+  percent,
+  timeAgo,
+} from "../lib/format";
 import { DataTable } from "../components/DataTable";
 import type { Column } from "../components/DataTable";
 import {
@@ -32,13 +41,14 @@ import { cardCls, inputCls, labelCls, pageTitleCls, pillCls, tabCls } from "../c
 // Wait events and vacuum progress move quickly; both are polled live.
 const REFRESH_MS = 5_000;
 
-type TabKey = "replication" | "vacuum" | "waits" | "settings";
+type TabKey = "replication" | "vacuum" | "waits" | "settings" | "audit";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "replication", label: "Replication" },
   { key: "vacuum", label: "Vacuum" },
   { key: "waits", label: "Wait events" },
   { key: "settings", label: "Configuration" },
+  { key: "audit", label: "Audit" },
 ];
 
 export function ServerPage() {
@@ -96,6 +106,8 @@ function TabBody({ tab, targetId }: { tab: TabKey; targetId: number }) {
       return <WaitsTab targetId={targetId} />;
     case "settings":
       return <SettingsTab targetId={targetId} />;
+    case "audit":
+      return <AuditTab targetId={targetId} />;
   }
 }
 
@@ -179,17 +191,30 @@ function ReplicationTab({ targetId }: { targetId: number }) {
     },
   ];
 
+  const inRecovery = standbys.data?.in_recovery ?? false;
+
   return (
     <div className="space-y-6">
       <div>
-        <div className={`${labelCls} mb-2`}>Connected standbys</div>
+        <div className="mb-2 flex flex-wrap items-center gap-3">
+          <span className={labelCls}>Connected standbys</span>
+          {standbys.data && (
+            <span className={pillCls(inRecovery ? "warn" : "ok")}>
+              {inRecovery ? "this server is a standby" : "this server is a primary"}
+            </span>
+          )}
+        </div>
         <DataTable
           columns={standbyColumns}
-          rows={standbys.data ?? []}
+          rows={standbys.data?.standbys ?? []}
           rowKey={(s) => s.pid}
           loading={standbys.isLoading}
           error={errorText(standbys.error, "Failed to load replication state.")}
-          empty="No standbys connected."
+          empty={
+            inRecovery
+              ? "No cascading standbys stream from this one."
+              : "No standbys connected."
+          }
         />
       </div>
       <div>
@@ -368,6 +393,65 @@ function WaitsTab({ targetId }: { targetId: number }) {
         loading={q.isLoading}
         error={errorText(q.error, "Failed to load wait events.")}
         empty="No backends are waiting."
+      />
+    </div>
+  );
+}
+
+function AuditTab({ targetId }: { targetId: number }) {
+  const q = useQuery({
+    queryKey: ["audit", targetId],
+    queryFn: () => getAudit(targetId),
+  });
+
+  const columns: Column<AuditEntry>[] = [
+    { key: "at", header: "When", render: (e) => localTime(e.at) },
+    { key: "actor", header: "Who", render: (e) => e.actor },
+    {
+      key: "action",
+      header: "Action",
+      render: (e) => <span className="font-mono text-xs">{e.action}</span>,
+    },
+    {
+      key: "detail",
+      header: "Detail",
+      render: (e) => {
+        const parts = Object.entries(e.detail ?? {}).map(
+          ([k, v]) => `${k}=${String(v)}`,
+        );
+        return parts.length > 0 ? (
+          <span className="font-mono text-xs">{parts.join(" ")}</span>
+        ) : (
+          "—"
+        );
+      },
+    },
+    {
+      key: "result",
+      header: "Result",
+      render: (e) => (
+        <span className={pillCls(e.succeeded ? "ok" : "crit")}>
+          {e.succeeded ? "ok" : "failed"}
+        </span>
+      ),
+      title: (e) => e.error ?? "",
+    },
+  ];
+
+  return (
+    <div>
+      <p className="mb-3 text-xs text-white/40">
+        Every state-changing action this tool performed on the target: cancelled
+        queries, terminated backends, discarded query statistics. Read-only
+        views are not recorded.
+      </p>
+      <DataTable
+        columns={columns}
+        rows={q.data ?? []}
+        rowKey={(e) => e.id}
+        loading={q.isLoading}
+        error={errorText(q.error, "Failed to load the audit trail.")}
+        empty="Nothing has been changed on this target."
       />
     </div>
   );

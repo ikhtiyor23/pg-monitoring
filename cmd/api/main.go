@@ -50,14 +50,15 @@ func main() {
 	}
 
 	// Connection registry for target databases; decrypts creds on demand.
-	registry := target.New(st.GetTarget, cipher.Decrypt)
+	registry := target.New(st.GetTarget, cipher.Decrypt, cfg.TargetPool)
 	defer registry.CloseAll()
 
 	handler := api.NewRouter(api.Deps{
-		Store:     st,
-		Cipher:    cipher,
-		Registry:  registry,
-		JWTSecret: cfg.JWTSecret,
+		Store:       st,
+		Cipher:      cipher,
+		Registry:    registry,
+		JWTSecret:   cfg.JWTSecret,
+		CORSOrigins: cfg.CORSOrigins,
 	})
 
 	srv := &http.Server{

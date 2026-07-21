@@ -96,9 +96,30 @@ target role to be allowed to call `pg_cancel_backend` / `pg_terminate_backend`.
 - **P4** ✅ Schema / table / index / bloat explorer.
 - **P5** ✅ Sessions + lock blocking tree + cancel/terminate.
 - **P6** ✅ Replication, vacuum/wraparound, wait events, config inspector, health score.
-- **Next** Alerting (thresholds → Slack/email/webhook), and an end-to-end pass
-  against the dev stack — the P2-P6 work has not yet been exercised against a
-  live target.
+- **Hardening** ✅ Target connection guards, audit trail, login throttling,
+  closed-by-default CORS. Verified end to end against the dev stack, including
+  a streaming standby.
+- **Next** Alerting (thresholds → Slack/email/webhook). See "Not yet
+  production-ready" below for what else is missing.
+
+## Not yet production-ready
+
+Honest list, so nobody discovers these the hard way:
+
+- **Single app user.** No roles, so anyone who can log in can terminate
+  backends on every target. The audit trail records who did it, but nothing
+  prevents it.
+- **Logging is unstructured.** `log.Printf` throughout; no levels, no request
+  correlation. Fine to read by eye, awkward to ship anywhere.
+- **The app exposes no metrics about itself.** Scrape failures show up only in
+  collector logs.
+- **No integration tests.** The Go tests never touch a database; everything
+  involving real SQL has been verified by hand against the dev stack.
+- **The collector does not back off.** A target that fails every scrape is
+  retried at full rate, and the server version is detected once and never
+  refreshed.
+- **Large result sets are unpaginated.** `/tables`, `/indexes` and `/settings`
+  return everything the catalog has.
 
 ## API
 
@@ -126,7 +147,7 @@ Everything below is mounted under `/api` and requires a bearer token, except
 | GET    | `/targets/{id}/blocking` | lock waits: flat edges + blocking tree |
 | POST   | `/targets/{id}/sessions/{pid}/cancel` | cancel the backend's query |
 | POST   | `/targets/{id}/sessions/{pid}/terminate` | disconnect the backend |
-| GET    | `/targets/{id}/replication` | connected standbys + lag |
+| GET    | `/targets/{id}/replication` | server role + connected standbys and lag |
 | GET    | `/targets/{id}/replication/slots` | slots + retained WAL |
 | GET    | `/targets/{id}/vacuum/progress` | in-flight VACUUMs |
 | GET    | `/targets/{id}/vacuum/needed` | tables by dead tuples |
@@ -134,10 +155,42 @@ Everything below is mounted under `/api` and requires a bearer token, except
 | GET    | `/targets/{id}/wait-events` | waiting backends by wait event |
 | GET    | `/targets/{id}/settings?non_default=1` | pg_settings inspector |
 | GET    | `/targets/{id}/health` | derived 0-100 health score |
+| GET    | `/audit?target=&limit=` | audit trail of state-changing actions |
 
-The replication views call `pg_current_wal_lsn()`, which is primary-only; on a
-standby they answer `409` instead of a generic error. Catalog-scoped views
-(tables, indexes, bloat, xid-age) only see the database in the target's DSN.
+The replication views work on a standby as well as a primary: the SQL picks its
+WAL reference point from `pg_is_in_recovery()`, and the response reports the
+server's own role as `in_recovery` so an empty standby list is unambiguous.
+Catalog-scoped views (tables, indexes, bloat, xid-age) only see the database in
+the target's DSN.
+
+## Operating safely
+
+This tool connects to other people's production databases and can cancel their
+queries. Four things follow from that.
+
+**It bounds what it costs a target.** Every connection is opened with
+`application_name=pg-monitoring` and with `statement_timeout`, `lock_timeout`
+and `idle_in_transaction_session_timeout` set as startup parameters, so
+PostgreSQL enforces them on the target rather than this process — they hold
+even if the collector hangs or is killed mid-query. Pools are capped at three
+connections per target and keep no idle connections. Tune via `TARGET_*` in
+`.env`.
+
+**It records what it changed.** Cancelling a query, terminating a backend and
+resetting query statistics are written to `audit_log` with the acting user, the
+target, the outcome and the error if any — readable at `/api/audit` and on the
+UI's Server → Audit tab. Read-only views are deliberately not recorded. Entries
+keep the target's name as it was, so they survive a rename or a delete.
+
+**It throttles login.** Password checking is bcrypt, so an unthrottled login
+route is both a brute-force target and a way to saturate the API's CPUs. Ten
+attempts per address per minute, then `429` with `Retry-After`. The limiter is
+per process; behind several API replicas an attacker gets one window per
+replica.
+
+**It does not open CORS by default.** The shipped deployment serves the UI and
+proxies `/api` from one origin, so no cross-origin access is needed. Set
+`CORS_ORIGINS` only when the UI is hosted separately.
 
 ## License
 

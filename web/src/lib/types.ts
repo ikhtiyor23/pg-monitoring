@@ -154,6 +154,14 @@ export interface ReplicationStat {
   replay_lag_seconds: number | null;
 }
 
+// The replication view reports the server's own role as well as its downstream
+// servers: an empty standby list means something different on a primary (none
+// attached) than on a standby (end of the chain).
+export interface ReplicationResponse {
+  in_recovery: boolean;
+  standbys: ReplicationStat[];
+}
+
 export interface ReplicationSlot {
   slot_name: string;
   active: boolean;
@@ -222,4 +230,20 @@ export interface HealthReport {
   score: number;
   status: HealthStatus;
   checks: HealthCheck[];
+}
+
+// --- Audit trail ------------------------------------------------------------
+
+// One recorded state-changing action. target_name is the name captured when
+// the action happened, so the entry stays readable after a rename or delete.
+export interface AuditEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target_id: number | null;
+  target_name: string | null;
+  detail: Record<string, unknown>;
+  succeeded: boolean;
+  error: string | null;
 }

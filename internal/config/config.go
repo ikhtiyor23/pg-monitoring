@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/ikhtiyor23/pg-monitoring/internal/target"
 )
 
 // Config holds all runtime settings for the api and collector binaries.
@@ -24,6 +27,15 @@ type Config struct {
 
 	ScrapeMetrics    time.Duration
 	ScrapeStatements time.Duration
+
+	// CORSOrigins lists the browser origins allowed to call the API. The
+	// default is the same-origin deployment (nginx proxying /api), which needs
+	// no cross-origin access at all. Set CORS_ORIGINS to a comma-separated
+	// list, or to "*", only when the UI is served from somewhere else.
+	CORSOrigins []string
+
+	// TargetPool bounds what monitoring may cost each watched database.
+	TargetPool target.PoolOptions
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -54,7 +66,37 @@ func Load() (*Config, error) {
 	c.ScrapeMetrics = time.Duration(envInt("SCRAPE_INTERVAL_METRICS", 15)) * time.Second
 	c.ScrapeStatements = time.Duration(envInt("SCRAPE_INTERVAL_STATEMENTS", 60)) * time.Second
 
+	c.CORSOrigins = splitList(env("CORS_ORIGINS", ""))
+
+	pool := target.DefaultPoolOptions()
+	pool.MaxConns = int32(envInt("TARGET_MAX_CONNS", int(pool.MaxConns)))
+	pool.StatementTimeout = time.Duration(
+		envInt("TARGET_STATEMENT_TIMEOUT_SECONDS", int(pool.StatementTimeout/time.Second))) * time.Second
+	pool.LockTimeout = time.Duration(
+		envInt("TARGET_LOCK_TIMEOUT_SECONDS", int(pool.LockTimeout/time.Second))) * time.Second
+	c.TargetPool = pool
+
 	return c, nil
+}
+
+// splitList parses a comma-separated environment value into a trimmed,
+// non-empty slice. An unset or blank value yields nil, which callers read as
+// "not configured" rather than "configured to nothing".
+func splitList(v string) []string {
+	if strings.TrimSpace(v) == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func env(key, def string) string {

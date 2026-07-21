@@ -7,13 +7,14 @@
 
 import { api } from "./api";
 import type {
+  AuditEntry,
   DatabaseInfo,
   DuplicateIndexGroup,
   ExplainResult,
   HealthReport,
   IndexInfo,
+  ReplicationResponse,
   ReplicationSlot,
-  ReplicationStat,
   Session,
   BlockingResponse,
   Setting,
@@ -75,7 +76,7 @@ export const terminateBackend = (id: number, pid: number) =>
 // --- P6: replication, vacuum, wait events, config, health -------------------
 
 export const getReplication = (id: number) =>
-  api<ReplicationStat[]>(`/targets/${id}/replication`);
+  api<ReplicationResponse>(`/targets/${id}/replication`);
 
 export const getReplicationSlots = (id: number) =>
   api<ReplicationSlot[]>(`/targets/${id}/replication/slots`);
@@ -98,3 +99,13 @@ export const getSettings = (id: number, onlyNonDefault = false) =>
 
 export const getTargetHealth = (id: number) =>
   api<HealthReport>(`/targets/${id}/health`);
+
+// --- Audit trail ------------------------------------------------------------
+
+// The audit trail is not scoped under a target: entries outlive the targets
+// they describe, so targetId is a filter rather than part of the path.
+export const getAudit = (targetId?: number, limit = 100) => {
+  const q = new URLSearchParams({ limit: String(limit) });
+  if (targetId !== undefined) q.set("target", String(targetId));
+  return api<AuditEntry[]>(`/audit?${q.toString()}`);
+};

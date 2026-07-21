@@ -11,11 +11,11 @@ import "strings"
 // requires for continuous-aggregate DDL.
 func splitStatements(sql string) []string {
 	var (
-		out     []string
-		buf     strings.Builder
-		i       int
-		n       = len(sql)
-		dollar  string // current dollar-quote tag, e.g. "$$" or "$tag$"; empty if none
+		out    []string
+		buf    strings.Builder
+		i      int
+		n      = len(sql)
+		dollar string // current dollar-quote tag, e.g. "$$" or "$tag$"; empty if none
 	)
 
 	flush := func() {

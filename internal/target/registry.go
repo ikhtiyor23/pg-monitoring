@@ -16,21 +16,23 @@ type Registry struct {
 
 	load    func(ctx context.Context, id int64) (Target, error)
 	decrypt func(enc string) (string, error)
+	opts    PoolOptions
 }
 
-// New returns a Registry that loads targets with load and decrypts stored
-// passwords with decrypt.
-func New(load func(ctx context.Context, id int64) (Target, error), decrypt func(enc string) (string, error)) *Registry {
+// New returns a Registry that loads targets with load, decrypts stored
+// passwords with decrypt, and opens every target pool under opts.
+func New(load func(ctx context.Context, id int64) (Target, error), decrypt func(enc string) (string, error), opts PoolOptions) *Registry {
 	return &Registry{
 		pools:   make(map[int64]*pgxpool.Pool),
 		load:    load,
 		decrypt: decrypt,
+		opts:    opts,
 	}
 }
 
 // Get returns the cached pool for the target id, opening one on first use.
-// It loads the target, decrypts its password, builds the DSN, and calls
-// pgxpool.New. The pool is cached only on success.
+// It loads the target, decrypts its password, builds the DSN, and opens a pool
+// bounded by the registry's PoolOptions. The pool is cached only on success.
 func (r *Registry) Get(ctx context.Context, id int64) (*pgxpool.Pool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -47,8 +49,12 @@ func (r *Registry) Get(ctx context.Context, id int64) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	dsn := DSN(t.Host, t.Port, t.DBName, t.Username, password, t.SSLMode)
-	pool, err := pgxpool.New(ctx, dsn)
+
+	cfg, err := poolConfig(DSN(t.Host, t.Port, t.DBName, t.Username, password, t.SSLMode), r.opts)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}

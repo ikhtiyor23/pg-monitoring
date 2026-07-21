@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/cors"
 
 	"github.com/ikhtiyor23/pg-monitoring/internal/advancedhttp"
+	"github.com/ikhtiyor23/pg-monitoring/internal/audithttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/auth"
 	"github.com/ikhtiyor23/pg-monitoring/internal/authhttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/crypto"
@@ -29,6 +30,11 @@ type Deps struct {
 	Cipher    *crypto.Cipher
 	Registry  *target.Registry
 	JWTSecret []byte
+
+	// CORSOrigins lists browser origins allowed to call this API. Empty means
+	// no CORS middleware at all, which is correct for the shipped deployment
+	// where nginx serves the UI and proxies /api from the same origin.
+	CORSOrigins []string
 }
 
 // NewRouter builds the top-level /api router.
@@ -38,12 +44,17 @@ func NewRouter(d Deps) http.Handler {
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
-	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{"*"},
-		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Authorization", "Content-Type"},
-		AllowCredentials: false,
-	}))
+	// Only relax the same-origin policy when an operator has said which
+	// origins to trust. Defaulting to "*" would let any page on the internet
+	// drive this API with a token it convinced a browser to attach.
+	if len(d.CORSOrigins) > 0 {
+		r.Use(cors.Handler(cors.Options{
+			AllowedOrigins:   d.CORSOrigins,
+			AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+			AllowedHeaders:   []string{"Authorization", "Content-Type"},
+			AllowCredentials: false,
+		}))
+	}
 
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/health", healthHandler(d.Store))
@@ -69,6 +80,11 @@ func NewRouter(d Deps) http.Handler {
 				sessionhttp.RegisterSessions(r, d.Store, d.Registry)
 				// P6: replication, vacuum, wait events, config, health (live).
 				advancedhttp.RegisterAdvanced(r, d.Store, d.Registry)
+			})
+			// Audit trail of state-changing actions. Top level, not per
+			// target: entries outlive the targets they describe.
+			r.Route("/audit", func(r chi.Router) {
+				audithttp.RegisterAudit(r, d.Store)
 			})
 		})
 	})

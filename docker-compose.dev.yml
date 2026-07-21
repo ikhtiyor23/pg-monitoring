@@ -1,11 +1,14 @@
-# Dev-only override: a demo PostgreSQL target with pg_stat_statements enabled
-# and a pgbench load generator, so the monitoring stack has something to watch.
+# Dev-only override: a demo PostgreSQL primary with pg_stat_statements enabled,
+# a streaming standby replicating from it, and a pgbench load generator, so the
+# monitoring stack has something realistic to watch.
 #
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 #
-# Then add a target in the UI pointing at host "demo-postgres", port 5432,
-# db "demo", user "demo", password "demo".
+# Add two targets in the UI:
+#   primary  host "demo-postgres", port 5432, db/user/password "demo"
+#   standby  host "demo-standby",  port 5432, db/user/password "demo"
+# The standby answers 409 on the replication views, which are primary-only.
 services:
   demo-postgres:
     image: postgres:17
@@ -15,10 +18,18 @@ services:
       - "shared_preload_libraries=pg_stat_statements"
       - "-c"
       - "pg_stat_statements.track=all"
+      # Room for the demo standby plus a slot to spare.
+      - "-c"
+      - "max_wal_senders=10"
+      - "-c"
+      - "wal_level=replica"
     environment:
       POSTGRES_USER: demo
       POSTGRES_PASSWORD: demo
       POSTGRES_DB: demo
+    volumes:
+      # Opens pg_hba to replication connections; see the script for why.
+      - ./dev/demo-primary-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U demo -d demo"]
       interval: 5s
@@ -26,6 +37,43 @@ services:
       retries: 20
     ports:
       - "5433:5432"
+
+  # Streaming standby, cloned from the primary on first boot. Exists so the
+  # replication views have something to report, and so the primary-only paths
+  # can be exercised against a server that is actually in recovery.
+  demo-standby:
+    image: postgres:17
+    depends_on:
+      demo-postgres:
+        condition: service_healthy
+    user: postgres
+    environment:
+      PGDATA: /var/lib/postgresql/data
+    entrypoint:
+      - "bash"
+      - "-c"
+      - |
+        set -e
+        if [ ! -s "$${PGDATA}/PG_VERSION" ]; then
+          echo "demo-standby: cloning the primary with pg_basebackup"
+          rm -rf "$${PGDATA:?}"/*
+          # The password lives in the conninfo (not PGPASSWORD) because -R
+          # copies this string into primary_conninfo, and the standby needs it
+          # to reconnect on every later start.
+          pg_basebackup -D "$${PGDATA}" -Fp -Xs -P -R \
+            -d "postgresql://demo:demo@demo-postgres:5432/demo"
+          # postgres refuses to start on a data directory that is group- or
+          # world-readable; the image's volume mount point is not 0700.
+          chmod 0700 "$${PGDATA}"
+        fi
+        exec postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d demo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "5434:5432"
 
   # Initializes pg_stat_statements + pgbench schema, then runs a steady load.
   pgbench:

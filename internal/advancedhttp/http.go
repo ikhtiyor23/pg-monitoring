@@ -4,9 +4,10 @@
 // health score.
 //
 // Everything here runs live against the monitored target through the target
-// Registry. Some of these views are primary-only (they call
-// pg_current_wal_lsn(), which errors while a server is in recovery); those are
-// reported as 409 with an explanation rather than a generic 500.
+// Registry. The replication views work on a standby as well as a primary: the
+// SQL picks its WAL reference point based on pg_is_in_recovery(), and the
+// replication response reports the server's role so the caller knows which it
+// is looking at.
 //
 // The router passed to RegisterAdvanced is assumed to be already wrapped with
 // authentication middleware and mounted under the per-target prefix (e.g.
@@ -76,20 +77,21 @@ func (h *handlers) pool(w http.ResponseWriter, r *http.Request) (*pgxpool.Pool, 
 	return p, true
 }
 
-// inRecovery reports whether err is PostgreSQL refusing a primary-only
-// operation because the server is a standby. pg_current_wal_lsn() raises
-// 55000 object_not_in_prerequisite_state ("recovery is in progress") there.
-func inRecovery(err error) bool {
+// insufficientPrivilege reports whether err is PostgreSQL refusing the query
+// because the target role lacks the rights to read the view. The monitoring
+// role needs pg_monitor (or superuser) for several of these; saying so beats a
+// bare 500.
+func insufficientPrivilege(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "55000"
+	return errors.As(err, &pgErr) && pgErr.Code == "42501"
 }
 
 // writeQueryErr maps a query failure onto a response, singling out the
-// standby case so the UI can say something useful instead of "500".
+// permission case so the UI can point at the fix.
 func writeQueryErr(w http.ResponseWriter, err error) {
-	if inRecovery(err) {
-		httputil.WriteErr(w, http.StatusConflict,
-			"target is in recovery (standby); this view is only available on a primary")
+	if insufficientPrivilege(err) {
+		httputil.WriteErr(w, http.StatusForbidden,
+			"the target role lacks permission for this view (GRANT pg_monitor TO the monitoring role)")
 		return
 	}
 	httputil.WriteErr(w, http.StatusInternalServerError, err.Error())
@@ -145,12 +147,27 @@ type replicationRow struct {
 	ReplayLagSeconds *float64 `json:"replay_lag_seconds"`
 }
 
+// replicationResponse reports the server's own role alongside its downstream
+// servers. Without in_recovery an empty standby list is ambiguous: it could
+// mean a primary with nothing attached, or a standby at the end of the chain.
+type replicationResponse struct {
+	InRecovery bool             `json:"in_recovery"`
+	Standbys   []replicationRow `json:"standbys"`
+}
+
 func (h *handlers) replication(w http.ResponseWriter, r *http.Request) {
 	pool, ok := h.pool(w, r)
 	if !ok {
 		return
 	}
-	writeList(w, r, pool, pgstat.ReplicationSQL, func(rows pgx.Rows) (replicationRow, error) {
+
+	var inRecovery bool
+	if err := pool.QueryRow(r.Context(), pgstat.InRecoverySQL).Scan(&inRecovery); err != nil {
+		writeQueryErr(w, err)
+		return
+	}
+
+	standbys, err := queryList(r.Context(), pool, pgstat.ReplicationSQL, func(rows pgx.Rows) (replicationRow, error) {
 		var s pgstat.ReplicationStat
 		// The three lag columns are intervals; pgx has no direct
 		// time.Duration scan for them.
@@ -174,6 +191,15 @@ func (h *handlers) replication(w http.ResponseWriter, r *http.Request) {
 			FlushLagSeconds:  pgconv.Seconds(flushLag),
 			ReplayLagSeconds: pgconv.Seconds(replayLag),
 		}, nil
+	})
+	if err != nil {
+		writeQueryErr(w, err)
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusOK, replicationResponse{
+		InRecovery: inRecovery,
+		Standbys:   standbys,
 	})
 }
 

@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ikhtiyor23/pg-monitoring/internal/audit"
 	"github.com/ikhtiyor23/pg-monitoring/internal/httputil"
 	"github.com/ikhtiyor23/pg-monitoring/internal/pgconv"
 	"github.com/ikhtiyor23/pg-monitoring/internal/pgstat"
@@ -33,7 +34,7 @@ import (
 // RegisterSessions mounts the session handlers onto r using relative routes.
 // The caller owns the mount prefix and any auth middleware.
 func RegisterSessions(r chi.Router, s *store.Store, reg *target.Registry) {
-	h := &handlers{s: s, reg: reg}
+	h := &handlers{s: s, reg: reg, audit: audit.New(s)}
 	r.Get("/{id}/sessions", h.sessions)
 	r.Get("/{id}/blocking", h.blocking)
 	r.Post("/{id}/sessions/{pid}/cancel", h.cancel)
@@ -41,8 +42,9 @@ func RegisterSessions(r chi.Router, s *store.Store, reg *target.Registry) {
 }
 
 type handlers struct {
-	s   *store.Store
-	reg *target.Registry
+	s     *store.Store
+	reg   *target.Registry
+	audit *audit.Recorder
 }
 
 func parseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -252,17 +254,18 @@ type signalResult struct {
 }
 
 func (h *handlers) cancel(w http.ResponseWriter, r *http.Request) {
-	h.signal(w, r, pgstat.CancelBackendSQL)
+	h.signal(w, r, pgstat.CancelBackendSQL, store.AuditSessionCancel)
 }
 
 func (h *handlers) terminate(w http.ResponseWriter, r *http.Request) {
-	h.signal(w, r, pgstat.TerminateBackendSQL)
+	h.signal(w, r, pgstat.TerminateBackendSQL, store.AuditSessionTerminate)
 }
 
 // signal is the shared body of the two destructive endpoints: resolve the
-// target and pid, run the signalling function, and report what PostgreSQL said.
-func (h *handlers) signal(w http.ResponseWriter, r *http.Request, sql string) {
-	pool, ok := h.pool(w, r)
+// target and pid, run the signalling function, record what happened, and
+// report what PostgreSQL said.
+func (h *handlers) signal(w http.ResponseWriter, r *http.Request, sql, action string) {
+	id, ok := parseID(w, r)
 	if !ok {
 		return
 	}
@@ -271,8 +274,23 @@ func (h *handlers) signal(w http.ResponseWriter, r *http.Request, sql string) {
 		return
 	}
 
+	pool, err := h.reg.Get(r.Context(), id)
+	if err != nil {
+		httputil.WriteErr(w, http.StatusInternalServerError, "connect to target: "+err.Error())
+		return
+	}
+
 	var signaled bool
-	if err := pool.QueryRow(r.Context(), sql, pid).Scan(&signaled); err != nil {
+	err = pool.QueryRow(r.Context(), sql, pid).Scan(&signaled)
+
+	// Record before responding, and record failures too: an attempt to kill a
+	// backend is worth knowing about whether or not it succeeded.
+	h.audit.Record(r.Context(), action, id, map[string]any{
+		"pid":      pid,
+		"signaled": signaled,
+	}, err)
+
+	if err != nil {
 		// Insufficient privilege on the target is the common failure here, and
 		// it is a configuration problem on the target rather than a bad request.
 		httputil.WriteErr(w, http.StatusInternalServerError, err.Error())

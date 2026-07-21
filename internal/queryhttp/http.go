@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/ikhtiyor23/pg-monitoring/internal/audit"
 	"github.com/ikhtiyor23/pg-monitoring/internal/httputil"
 	"github.com/ikhtiyor23/pg-monitoring/internal/pgstat"
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
@@ -30,15 +31,16 @@ const defaultStatementsLimit = 50
 // RegisterQueries mounts the slow-query handlers onto r using relative routes.
 // The caller owns the mount prefix and any auth middleware.
 func RegisterQueries(r chi.Router, s *store.Store, reg *target.Registry) {
-	h := &handlers{s: s, reg: reg}
+	h := &handlers{s: s, reg: reg, audit: audit.New(s)}
 	r.Get("/{id}/statements", h.statements)
 	r.Post("/{id}/statements/reset", h.reset)
 	r.Post("/{id}/explain", h.explain)
 }
 
 type handlers struct {
-	s   *store.Store
-	reg *target.Registry
+	s     *store.Store
+	reg   *target.Registry
+	audit *audit.Recorder
 }
 
 func parseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -150,7 +152,13 @@ func (h *handlers) reset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := pool.Exec(r.Context(), pgstat.StatementsResetSQL); err != nil {
+	_, err = pool.Exec(r.Context(), pgstat.StatementsResetSQL)
+
+	// Discarding a target's query statistics destroys history nobody can get
+	// back, so it belongs in the audit trail alongside the session signals.
+	h.audit.Record(r.Context(), store.AuditStatementsReset, id, nil, err)
+
+	if err != nil {
 		if missingExtension(err) {
 			httputil.WriteErr(w, http.StatusBadRequest,
 				"pg_stat_statements not available on target (CREATE EXTENSION pg_stat_statements)")

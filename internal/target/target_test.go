@@ -137,7 +137,7 @@ func TestRegistryLoadDecryptAndCache(t *testing.T) {
 		return "plain", nil
 	}
 
-	reg := New(load, decrypt)
+	reg := New(load, decrypt, DefaultPoolOptions())
 	defer reg.CloseAll()
 
 	ctx := context.Background()
@@ -179,6 +179,7 @@ func TestRegistryInvalidateUnknownIsNoop(t *testing.T) {
 	reg := New(
 		func(ctx context.Context, id int64) (Target, error) { return Target{}, nil },
 		func(enc string) (string, error) { return "", nil },
+		DefaultPoolOptions(),
 	)
 	// Must not panic for an id that was never opened.
 	reg.Invalidate(999)

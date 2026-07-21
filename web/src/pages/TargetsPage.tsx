@@ -4,6 +4,7 @@ import { api, ApiError } from "../lib/api";
 import type { Target, TestResult } from "../lib/types";
 import { handleAuthError } from "../auth/RequireAuth";
 import { Modal } from "../components/Modal";
+import { StatusPill } from "../components/StatusPill";
 import {
   btnDanger,
   btnGhost,
@@ -194,6 +195,7 @@ export function TargetsPage() {
           <thead>
             <tr className="border-b border-white/10 text-left text-xs uppercase tracking-wide text-white/40">
               <th className="px-4 py-3 font-medium">Name</th>
+              <th className="px-4 py-3 font-medium">Status</th>
               <th className="px-4 py-3 font-medium">Host:Port</th>
               <th className="px-4 py-3 font-medium">Database</th>
               <th className="px-4 py-3 font-medium">User</th>
@@ -206,14 +208,14 @@ export function TargetsPage() {
           <tbody>
             {targetsQuery.isLoading && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-white/40">
+                <td colSpan={9} className="px-4 py-8 text-center text-white/40">
                   Loading…
                 </td>
               </tr>
             )}
             {!targetsQuery.isLoading && targets.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-white/40">
+                <td colSpan={9} className="px-4 py-8 text-center text-white/40">
                   No targets yet. Add one to start monitoring.
                 </td>
               </tr>
@@ -223,6 +225,9 @@ export function TargetsPage() {
               return (
                 <tr key={t.id} className="border-b border-white/5 last:border-0">
                   <td className="px-4 py-3 font-medium text-white">{t.name}</td>
+                  <td className="px-4 py-3">
+                    <StatusPill status={t.status} />
+                  </td>
                   <td className="px-4 py-3 text-white/70">
                     {t.host}:{t.port}
                   </td>

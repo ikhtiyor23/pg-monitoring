@@ -1,6 +1,19 @@
 // Shared API types for the pg-monitoring frontend. These mirror the backend
 // contract exactly — keep in sync with the Go handlers.
 
+// The collector's view of a target. Null on a Target means the collector has
+// not attempted it yet, which is not the same as having attempted and failed.
+export interface TargetStatus {
+  target_id: number;
+  status: "up" | "degraded" | "down";
+  consecutive_failures: number;
+  last_error: string;
+  last_success_at: string | null;
+  last_attempt_at: string;
+  next_attempt_at: string | null;
+  server_version_num: number;
+}
+
 export interface Target {
   id: number;
   name: string;
@@ -13,6 +26,7 @@ export interface Target {
   enabled: boolean;
   created_at: string;
   updated_at: string;
+  status: TargetStatus | null;
 }
 
 export interface Health {

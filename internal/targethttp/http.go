@@ -50,6 +50,14 @@ type testResult struct {
 	Error         string `json:"error,omitempty"`
 }
 
+// targetWithStatus is a target plus the collector's view of it. Status is null
+// for a target the collector has not attempted yet, which is different from a
+// target that has been attempted and failed.
+type targetWithStatus struct {
+	target.Target
+	Status *store.TargetStatus `json:"status"`
+}
+
 // RegisterTargets mounts the target handlers onto r using relative routes. The
 // caller is responsible for any auth middleware and for the mount prefix.
 func RegisterTargets(r chi.Router, s *store.Store, c *crypto.Cipher, reg *target.Registry) {
@@ -84,10 +92,25 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if targets == nil {
-		targets = []target.Target{}
+
+	// One query for every status rather than one per target: the list is
+	// rendered on every page load of the targets view.
+	statuses, err := h.s.ListTargetStatus(r.Context())
+	if err != nil {
+		httputil.WriteErr(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	httputil.WriteJSON(w, http.StatusOK, targets)
+
+	out := make([]targetWithStatus, 0, len(targets))
+	for _, t := range targets {
+		row := targetWithStatus{Target: t}
+		if st, ok := statuses[t.ID]; ok {
+			s := st
+			row.Status = &s
+		}
+		out = append(out, row)
+	}
+	httputil.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *handlers) create(w http.ResponseWriter, r *http.Request) {

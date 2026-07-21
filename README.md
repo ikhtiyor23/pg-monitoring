@@ -99,8 +99,12 @@ target role to be allowed to call `pg_cancel_backend` / `pg_terminate_backend`.
 - **Hardening** ✅ Target connection guards, audit trail, login throttling,
   closed-by-default CORS. Verified end to end against the dev stack, including
   a streaming standby.
-- **Next** Alerting (thresholds → Slack/email/webhook). See "Not yet
-  production-ready" below for what else is missing.
+- **P7a** ✅ Structured logging, self-observability (System page + optional
+  Prometheus endpoint), collector backoff with per-target status, integration
+  test harness.
+- **Next** P7b roles (viewer/operator/admin), then P7c alerting (thresholds →
+  Slack/email/webhook). See "Not yet production-ready" below for what else is
+  missing.
 
 ## Not yet production-ready
 
@@ -109,15 +113,9 @@ Honest list, so nobody discovers these the hard way:
 - **Single app user.** No roles, so anyone who can log in can terminate
   backends on every target. The audit trail records who did it, but nothing
   prevents it.
-- **Logging is unstructured.** `log.Printf` throughout; no levels, no request
-  correlation. Fine to read by eye, awkward to ship anywhere.
-- **The app exposes no metrics about itself.** Scrape failures show up only in
-  collector logs.
-- **No integration tests.** The Go tests never touch a database; everything
-  involving real SQL has been verified by hand against the dev stack.
-- **The collector does not back off.** A target that fails every scrape is
-  retried at full rate, and the server version is detected once and never
-  refreshed.
+- **Integration tests cover the store and the collector, not the API surface.**
+  `go test ./... -tags integration` starts real PostgreSQL containers; the
+  per-endpoint handlers are still verified by hand.
 - **Large result sets are unpaginated.** `/tables`, `/indexes` and `/settings`
   return everything the catalog has.
 
@@ -191,6 +189,20 @@ replica.
 **It does not open CORS by default.** The shipped deployment serves the UI and
 proxies `/api` from one origin, so no cross-origin access is needed. Set
 `CORS_ORIGINS` only when the UI is hosted separately.
+
+**It reports on itself.** Both binaries keep a small registry of their own
+counters and flush it into the app's own hypertable under the reserved
+`target_id = 0`, readable on the UI's System page. The producing process is
+written into `datname`, so `api` and `collector` stay separate series rather
+than overwriting each other. Set `METRICS_ADDR` to also expose the same numbers
+in Prometheus text format. Logs are JSON by default (`LOG_FORMAT=text` for
+local reading) and every API line carries the chi request id and the
+authenticated user.
+
+**It backs off from a target it cannot reach.** Consecutive scrape failures
+double the retry delay up to five minutes, with ±20% jitter so that targets
+failing together do not retry in lockstep. Each target's reachability is stored
+in `target_status` and shown on the Targets page as `up`, `degraded` or `down`.
 
 ## License
 

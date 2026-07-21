@@ -1,18 +1,22 @@
-import { Outlet, NavLink, useNavigate } from "react-router-dom";
+import { Outlet, NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import { HealthBadge } from "./HealthBadge";
 import { setToken } from "../lib/api";
 
 const nav = [
   { to: "/", label: "Dashboard", end: true },
+  { to: "/queries", label: "Queries", end: false },
+  { to: "/schema", label: "Schema", end: false },
+  { to: "/sessions", label: "Sessions", end: false },
+  { to: "/server", label: "Server", end: false },
   { to: "/targets", label: "Targets", end: false },
-  // Filled in as later phases land:
-  // { to: "/queries", label: "Queries" },
-  // { to: "/schema", label: "Schema" },
-  // { to: "/sessions", label: "Sessions" },
 ];
 
 export function Layout() {
   const navigate = useNavigate();
+  // Carry the selected target across pages so switching views keeps context.
+  const [params] = useSearchParams();
+  const target = params.get("target");
+  const suffix = target ? `?target=${target}` : "";
 
   function logout() {
     setToken(null);
@@ -28,7 +32,7 @@ export function Layout() {
         {nav.map((n) => (
           <NavLink
             key={n.to}
-            to={n.to}
+            to={`${n.to}${suffix}`}
             end={n.end}
             className={({ isActive }) =>
               `px-3 py-2 rounded-md text-sm transition-colors ${

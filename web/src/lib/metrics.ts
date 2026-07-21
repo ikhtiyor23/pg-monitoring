@@ -1,6 +1,6 @@
 // Metrics data layer for the live dashboard. Wraps the backend metrics
-// endpoints and provides the small transforms the UI needs (counter -> rate,
-// byte formatting). Types mirror the backend contract exactly.
+// endpoints and provides the counter -> rate transform the charts need. Types
+// mirror the backend contract exactly. Display formatting lives in ./format.
 
 import { api } from "./api";
 
@@ -62,16 +62,10 @@ export function rate(points: Point[]): Point[] {
   return out;
 }
 
-// Human-readable byte size, e.g. 1536 -> "1.5 KB".
-export function humanBytes(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
-  let v = n;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  const digits = i === 0 || v >= 100 ? 0 : v >= 10 ? 1 : 2;
-  return `${v.toFixed(digits)} ${units[i]}`;
+// Sum the latest samples of a metric across every database. Cluster-wide
+// metrics carry an empty datname, so summing is a no-op for them.
+export function sumLatest(samples: Sample[], metric: string): number {
+  return samples
+    .filter((s) => s.metric === metric)
+    .reduce((acc, s) => acc + s.value, 0);
 }

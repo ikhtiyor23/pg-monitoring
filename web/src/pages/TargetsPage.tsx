@@ -4,6 +4,13 @@ import { api, ApiError } from "../lib/api";
 import type { Target, TestResult } from "../lib/types";
 import { handleAuthError } from "../auth/RequireAuth";
 import { Modal } from "../components/Modal";
+import {
+  btnDanger,
+  btnGhost,
+  btnPrimary,
+  inputCls,
+  labelCls,
+} from "../components/ui";
 
 interface TargetForm {
   name: string;
@@ -29,15 +36,6 @@ const emptyForm: TargetForm = {
   enabled: true,
 };
 
-const inputCls =
-  "w-full rounded-md border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none focus:border-emerald-400/60";
-const labelCls = "text-xs uppercase tracking-wide text-white/40";
-const btnPrimary =
-  "rounded-md bg-emerald-500 px-3 py-1.5 text-sm font-medium text-black transition-colors hover:bg-emerald-400 disabled:opacity-50";
-const btnGhost =
-  "rounded-md border border-white/10 px-3 py-1.5 text-sm text-white/70 transition-colors hover:bg-white/5";
-const btnDanger =
-  "rounded-md bg-rose-500 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-rose-400 disabled:opacity-50";
 
 export function TargetsPage() {
   const queryClient = useQueryClient();

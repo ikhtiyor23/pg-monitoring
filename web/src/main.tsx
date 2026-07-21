@@ -6,6 +6,10 @@ import "./index.css";
 import { Layout } from "./components/Layout";
 import { DashboardPage } from "./pages/DashboardPage";
 import { TargetsPage } from "./pages/TargetsPage";
+import { QueriesPage } from "./pages/QueriesPage";
+import { SchemaPage } from "./pages/SchemaPage";
+import { SessionsPage } from "./pages/SessionsPage";
+import { ServerPage } from "./pages/ServerPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RequireAuth } from "./auth/RequireAuth";
 
@@ -23,6 +27,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route element={<Layout />}>
               <Route index element={<DashboardPage />} />
               <Route path="targets" element={<TargetsPage />} />
+              <Route path="queries" element={<QueriesPage />} />
+              <Route path="schema" element={<SchemaPage />} />
+              <Route path="sessions" element={<SessionsPage />} />
+              <Route path="server" element={<ServerPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Route>

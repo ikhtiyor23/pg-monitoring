@@ -17,15 +17,23 @@ type Writer interface {
 // store, so the tool's health is visible through the same UI, the same API and
 // the same retention policy as everything else it monitors.
 type Flusher struct {
-	reg      *Registry
-	w        Writer
-	interval time.Duration
-	log      *slog.Logger
+	reg       *Registry
+	w         Writer
+	interval  time.Duration
+	component string
+	log       *slog.Logger
 }
 
-// NewFlusher returns a Flusher writing reg into w every interval.
-func NewFlusher(reg *Registry, w Writer, interval time.Duration, log *slog.Logger) *Flusher {
-	return &Flusher{reg: reg, w: w, interval: interval, log: log}
+// NewFlusher returns a Flusher writing reg into w every interval, tagged with
+// the component name ("api" or "collector").
+//
+// The component is written into the sample's datname column. Under the self
+// target there is no database, so datname is free to carry the only dimension
+// these metrics need -- and they do need one: both binaries report goroutine
+// counts and heap size under identical names, and without a dimension the two
+// processes would overwrite each other into a single meaningless sawtooth.
+func NewFlusher(reg *Registry, w Writer, interval time.Duration, component string, log *slog.Logger) *Flusher {
+	return &Flusher{reg: reg, w: w, interval: interval, component: component, log: log}
 }
 
 // Run flushes on a ticker until ctx is cancelled, then returns ctx.Err().
@@ -57,7 +65,7 @@ func (f *Flusher) Flush(ctx context.Context, now time.Time) error {
 		samples = append(samples, metrics.Sample{
 			Time:     now,
 			TargetID: metrics.SelfTargetID,
-			Datname:  "",
+			Datname:  f.component,
 			Metric:   m.Name,
 			Value:    m.Value,
 		})

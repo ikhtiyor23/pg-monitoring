@@ -10,6 +10,7 @@ import { QueriesPage } from "./pages/QueriesPage";
 import { SchemaPage } from "./pages/SchemaPage";
 import { SessionsPage } from "./pages/SessionsPage";
 import { ServerPage } from "./pages/ServerPage";
+import { SystemPage } from "./pages/SystemPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RequireAuth } from "./auth/RequireAuth";
 
@@ -31,6 +32,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="schema" element={<SchemaPage />} />
               <Route path="sessions" element={<SessionsPage />} />
               <Route path="server" element={<ServerPage />} />
+              <Route path="system" element={<SystemPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Route>

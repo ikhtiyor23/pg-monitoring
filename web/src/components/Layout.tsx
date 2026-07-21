@@ -9,6 +9,7 @@ const nav = [
   { to: "/sessions", label: "Sessions", end: false },
   { to: "/server", label: "Server", end: false },
   { to: "/targets", label: "Targets", end: false },
+  { to: "/system", label: "System", end: false },
 ];
 
 export function Layout() {

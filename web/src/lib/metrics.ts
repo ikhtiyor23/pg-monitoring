@@ -62,6 +62,20 @@ export function rate(points: Point[]): Point[] {
   return out;
 }
 
+// Divide two series point-wise by timestamp. Self-metric timings are stored as
+// a cumulative count and sum, so the mean over an interval is the ratio of
+// their rates -- which is why this exists rather than a stored average.
+export function ratio(numerator: Point[], denominator: Point[]): Point[] {
+  const byTime = new Map(denominator.map((p) => [p.time, p.value]));
+  const out: Point[] = [];
+  for (const n of numerator) {
+    const d = byTime.get(n.time);
+    if (d === undefined || d === 0) continue;
+    out.push({ time: n.time, value: n.value / d });
+  }
+  return out;
+}
+
 // Sum the latest samples of a metric across every database. Cluster-wide
 // metrics carry an empty datname, so summing is a no-op for them.
 export function sumLatest(samples: Sample[], metric: string): number {

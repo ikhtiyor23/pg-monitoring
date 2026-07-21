@@ -67,7 +67,7 @@ func main() {
 	defer registry.CloseAll()
 
 	stats := selfstat.NewRegistry()
-	flusher := selfstat.NewFlusher(stats, st, cfg.SelfMetricsInterval, logger)
+	flusher := selfstat.NewFlusher(stats, st, cfg.SelfMetricsInterval, "api", logger)
 	go func() {
 		if err := flusher.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			logger.Error("self metrics flusher", "err", err)

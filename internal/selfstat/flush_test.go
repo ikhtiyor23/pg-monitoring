@@ -33,7 +33,7 @@ func TestFlushWritesUnderTheSelfTargetID(t *testing.T) {
 	r.Inc(CollectorScrapes)
 
 	w := &fakeWriter{}
-	f := NewFlusher(r, w, time.Minute, discardLogger())
+	f := NewFlusher(r, w, time.Minute, "collector", discardLogger())
 
 	now := time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
 	if err := f.Flush(context.Background(), now); err != nil {
@@ -48,8 +48,10 @@ func TestFlushWritesUnderTheSelfTargetID(t *testing.T) {
 		if s.TargetID != metrics.SelfTargetID {
 			t.Errorf("sample %q has target_id %d, want %d", s.Metric, s.TargetID, metrics.SelfTargetID)
 		}
-		if s.Datname != "" {
-			t.Errorf("sample %q has datname %q, want empty", s.Metric, s.Datname)
+		// datname carries the component so the api and collector processes,
+		// which report identically named runtime gauges, stay separate series.
+		if s.Datname != "collector" {
+			t.Errorf("sample %q has datname %q, want collector", s.Metric, s.Datname)
 		}
 		if !s.Time.Equal(now) {
 			t.Errorf("sample %q has time %v, want %v", s.Metric, s.Time, now)
@@ -65,7 +67,7 @@ func TestFlushWritesUnderTheSelfTargetID(t *testing.T) {
 
 func TestFlushIncludesRuntimeGauges(t *testing.T) {
 	w := &fakeWriter{}
-	f := NewFlusher(NewRegistry(), w, time.Minute, discardLogger())
+	f := NewFlusher(NewRegistry(), w, time.Minute, "api", discardLogger())
 
 	if err := f.Flush(context.Background(), time.Now()); err != nil {
 		t.Fatalf("Flush: %v", err)
@@ -81,7 +83,7 @@ func TestFlushIncludesRuntimeGauges(t *testing.T) {
 
 func TestFlushPropagatesWriteErrors(t *testing.T) {
 	want := errors.New("store down")
-	f := NewFlusher(NewRegistry(), &fakeWriter{err: want}, time.Minute, discardLogger())
+	f := NewFlusher(NewRegistry(), &fakeWriter{err: want}, time.Minute, "api", discardLogger())
 
 	if err := f.Flush(context.Background(), time.Now()); !errors.Is(err, want) {
 		t.Fatalf("Flush error = %v, want %v", err, want)
@@ -89,7 +91,7 @@ func TestFlushPropagatesWriteErrors(t *testing.T) {
 }
 
 func TestRunStopsOnContextCancel(t *testing.T) {
-	f := NewFlusher(NewRegistry(), &fakeWriter{}, 10*time.Millisecond, discardLogger())
+	f := NewFlusher(NewRegistry(), &fakeWriter{}, 10*time.Millisecond, "api", discardLogger())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

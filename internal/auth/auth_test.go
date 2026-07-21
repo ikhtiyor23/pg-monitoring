@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -50,12 +51,23 @@ func TestTamperedTokenRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("IssueToken: %v", err)
 	}
-	// Flip the last character of the signature.
+	// Flip the FIRST character of the signature segment. The last character
+	// must not be used: an HS256 signature is 32 bytes, which base64url-encodes
+	// to 43 characters whose final character carries only 4 significant bits.
+	// Flipping its two low padding bits leaves the decoded signature bytes
+	// identical, so the token still verifies and the test would pass vacuously.
+	dot := strings.LastIndexByte(tok, '.')
+	if dot < 0 || dot == len(tok)-1 {
+		t.Fatalf("IssueToken produced a token with no signature segment: %q", tok)
+	}
 	b := []byte(tok)
-	if b[len(b)-1] == 'A' {
-		b[len(b)-1] = 'B'
+	if b[dot+1] == 'A' {
+		b[dot+1] = 'B'
 	} else {
-		b[len(b)-1] = 'A'
+		b[dot+1] = 'A'
+	}
+	if string(b) == tok {
+		t.Fatal("tampering did not change the token")
 	}
 	if _, err := ParseToken(secret, string(b)); err == nil {
 		t.Error("ParseToken accepted a tampered token")

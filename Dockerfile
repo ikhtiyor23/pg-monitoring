@@ -1,7 +1,7 @@
 # Multi-stage build for the Go backend. Builds one binary selected by the
 # BINARY build arg (api or collector), keeping both images tiny and identical
 # except for the entrypoint.
-FROM golang:1.23-alpine AS build
+FROM golang:1.25-alpine AS build
 WORKDIR /src
 
 # Cache modules first.

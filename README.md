@@ -91,14 +91,14 @@ target role to be allowed to call `pg_cancel_backend` / `pg_terminate_backend`.
 
 - **P0** ✅ Scaffold: compose, migrations, CI, skeleton api/collector/web.
 - **P1** ✅ Target management + app auth.
-- **P2** ✅ Collector + metric history API. *(dashboard UI pending)*
+- **P2** ✅ Collector + metric history API + live dashboard.
 - **P3** ✅ Slow query analysis + EXPLAIN.
 - **P4** ✅ Schema / table / index / bloat explorer.
 - **P5** ✅ Sessions + lock blocking tree + cancel/terminate.
 - **P6** ✅ Replication, vacuum/wraparound, wait events, config inspector, health score.
-- **Next** UI for P2-P6: the API surface below is complete, the SPA still only
-  ships login + target management.
-- **Later** Alerting (thresholds → Slack/email/webhook).
+- **Next** Alerting (thresholds → Slack/email/webhook), and an end-to-end pass
+  against the dev stack — the P2-P6 work has not yet been exercised against a
+  live target.
 
 ## API
 

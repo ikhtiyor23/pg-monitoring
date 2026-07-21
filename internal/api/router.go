@@ -20,6 +20,7 @@ import (
 	"github.com/ikhtiyor23/pg-monitoring/internal/metricshttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/queryhttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/schemahttp"
+	"github.com/ikhtiyor23/pg-monitoring/internal/selfstat"
 	"github.com/ikhtiyor23/pg-monitoring/internal/sessionhttp"
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
 	"github.com/ikhtiyor23/pg-monitoring/internal/target"
@@ -40,6 +41,9 @@ type Deps struct {
 
 	// Logger receives one record per request. Required.
 	Logger *slog.Logger
+
+	// Stats records the API's own request counters. Required.
+	Stats *selfstat.Registry
 }
 
 // NewRouter builds the top-level /api router.
@@ -47,6 +51,7 @@ func NewRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(logging.Middleware(d.Logger))
+	r.Use(selfstat.Middleware(d.Stats))
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))

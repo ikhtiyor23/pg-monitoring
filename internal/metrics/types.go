@@ -16,6 +16,11 @@ type Sample struct {
 	Value    float64   `json:"value"`
 }
 
+// SelfTargetID is the reserved target_id under which the application stores
+// metrics about itself. targets.id is GENERATED ALWAYS AS IDENTITY and starts
+// at 1, so 0 can never belong to a monitored target.
+const SelfTargetID int64 = 0
+
 // Point is one value in a time series returned to the UI.
 type Point struct {
 	Time  time.Time `json:"time"`

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/ikhtiyor23/pg-monitoring/internal/config"
 	"github.com/ikhtiyor23/pg-monitoring/internal/crypto"
 	"github.com/ikhtiyor23/pg-monitoring/internal/logging"
+	"github.com/ikhtiyor23/pg-monitoring/internal/selfstat"
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
 	"github.com/ikhtiyor23/pg-monitoring/internal/target"
 )
@@ -64,6 +66,14 @@ func main() {
 	registry := target.New(st.GetTarget, cipher.Decrypt, cfg.TargetPool)
 	defer registry.CloseAll()
 
+	stats := selfstat.NewRegistry()
+	flusher := selfstat.NewFlusher(stats, st, cfg.SelfMetricsInterval, logger)
+	go func() {
+		if err := flusher.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Error("self metrics flusher", "err", err)
+		}
+	}()
+
 	handler := api.NewRouter(api.Deps{
 		Store:       st,
 		Cipher:      cipher,
@@ -71,6 +81,7 @@ func main() {
 		JWTSecret:   cfg.JWTSecret,
 		CORSOrigins: cfg.CORSOrigins,
 		Logger:      logger,
+		Stats:       stats,
 	})
 
 	srv := &http.Server{

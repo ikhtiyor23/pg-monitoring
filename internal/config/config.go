@@ -41,6 +41,10 @@ type Config struct {
 	// so the dev stack stays readable by eye.
 	LogLevel  string
 	LogFormat string
+
+	// SelfMetricsInterval is how often each process writes its own metrics
+	// into the store under metrics.SelfTargetID.
+	SelfMetricsInterval time.Duration
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -75,6 +79,8 @@ func Load() (*Config, error) {
 
 	c.LogLevel = env("LOG_LEVEL", "info")
 	c.LogFormat = env("LOG_FORMAT", "json")
+
+	c.SelfMetricsInterval = time.Duration(envInt("SELF_METRICS_INTERVAL_SECONDS", 30)) * time.Second
 
 	pool := target.DefaultPoolOptions()
 	pool.MaxConns = int32(envInt("TARGET_MAX_CONNS", int(pool.MaxConns)))

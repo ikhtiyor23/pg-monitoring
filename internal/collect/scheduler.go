@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ikhtiyor23/pg-monitoring/internal/selfstat"
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
 	"github.com/ikhtiyor23/pg-monitoring/internal/target"
 )
@@ -25,18 +26,20 @@ type Scheduler struct {
 	store *store.Store
 	reg   *target.Registry
 	log   *slog.Logger
+	stats *selfstat.Registry
 
 	mu      sync.Mutex
 	workers map[int64]context.CancelFunc
 }
 
 // NewScheduler returns a Scheduler backed by the given store and connection
-// registry, logging through log.
-func NewScheduler(s *store.Store, reg *target.Registry, log *slog.Logger) *Scheduler {
+// registry, logging through log and recording its own health into stats.
+func NewScheduler(s *store.Store, reg *target.Registry, log *slog.Logger, stats *selfstat.Registry) *Scheduler {
 	return &Scheduler{
 		store:   s,
 		reg:     reg,
 		log:     log,
+		stats:   stats,
 		workers: make(map[int64]context.CancelFunc),
 	}
 }
@@ -101,6 +104,8 @@ func (sc *Scheduler) reconcile(ctx context.Context) {
 		go sc.runWorker(wctx, id, interval)
 		sc.log.Info("worker started", "target_id", id, "interval", interval.String())
 	}
+
+	sc.stats.Set(selfstat.CollectorTargetsUp, float64(len(sc.workers)))
 }
 
 // stopAll cancels every running worker.
@@ -126,14 +131,20 @@ func (sc *Scheduler) runWorker(ctx context.Context, id int64, interval time.Dura
 	)
 
 	scrapeOnce := func() {
+		start := time.Now()
+		sc.stats.Inc(selfstat.CollectorScrapes)
+		defer func() { sc.stats.Observe(selfstat.CollectorScrapeDuration, time.Since(start)) }()
+
 		pool, err := sc.reg.Get(ctx, id)
 		if err != nil {
+			sc.stats.Inc(selfstat.CollectorScrapeErrors)
 			sc.log.Error("get pool", "target_id", id, "err", err)
 			return
 		}
 		if !haveVer {
 			v, err := DetectVersion(ctx, pool)
 			if err != nil {
+				sc.stats.Inc(selfstat.CollectorScrapeErrors)
 				sc.log.Error("detect version", "target_id", id, "err", err)
 				return
 			}
@@ -142,13 +153,18 @@ func (sc *Scheduler) runWorker(ctx context.Context, id int64, interval time.Dura
 		}
 		samples, err := ScrapeMetrics(ctx, pool, id, versionNum, time.Now())
 		if err != nil {
+			sc.stats.Inc(selfstat.CollectorScrapeErrors)
 			sc.log.Error("scrape", "target_id", id, "err", err)
 			// Fall through: insert whatever partial samples we did collect.
 		}
+		writeStart := time.Now()
 		if err := sc.store.InsertSamples(ctx, samples); err != nil {
+			sc.stats.Inc(selfstat.CollectorScrapeErrors)
 			sc.log.Error("insert samples", "target_id", id, "err", err)
 			return
 		}
+		sc.stats.Observe(selfstat.StoreWriteDuration, time.Since(writeStart))
+		sc.stats.Add(selfstat.CollectorSamplesWritten, float64(len(samples)))
 	}
 
 	scrapeOnce()

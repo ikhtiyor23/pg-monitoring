@@ -180,11 +180,10 @@ func TestOperatorPassesTheRoleGate(t *testing.T) {
 	}
 }
 
-// TestAdminPassesTheTargetGates checks the allow side of the five admin-gated
-// target routes. None of these can succeed: target 1 does not exist for the
-// update/delete/test-existing routes, and the create/test-unsaved routes
-// point at unreachable credentials. The only thing pinned here is that an
-// admin gets past the role gate — anything other than 403 proves that.
+// TestAdminPassesTheTargetGates checks that admins pass the role gate. The five
+// routes behave differently downstream: create returns 201, test-unsaved returns
+// 200, and update/delete/test-existing return 404 (target 1 does not exist).
+// Anything but 403 proves the gate let them through.
 func TestAdminPassesTheTargetGates(t *testing.T) {
 	h, st := newTestAPI(t)
 	admin := tokenFor(t, st, "admin@example.com", "admin")

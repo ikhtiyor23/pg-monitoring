@@ -69,6 +69,16 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err)
 		return
 	}
+
+	// Re-read the row to include the database-generated created_at timestamp.
+	// If the re-read fails (unlikely since we just committed), fall back to
+	// a partial response: the user was genuinely created, and 500 would invite
+	// the admin to retry and hit a 409 for an email that now exists.
+	user, _, err := h.s.GetUserByEmail(r.Context(), body.Email)
+	if err == nil {
+		httputil.WriteJSON(w, http.StatusCreated, user)
+		return
+	}
 	httputil.WriteJSON(w, http.StatusCreated, store.User{
 		ID: id, Email: body.Email, Role: body.Role,
 	})

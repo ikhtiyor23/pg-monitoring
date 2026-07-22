@@ -5,6 +5,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
@@ -135,6 +136,81 @@ func TestCannotDeleteYourself(t *testing.T) {
 
 	if err := st.DeleteUser(ctx, meID, meID); !errors.Is(err, store.ErrSelfDelete) {
 		t.Errorf("deleting yourself = %v, want ErrSelfDelete", err)
+	}
+}
+
+// TestConcurrentDemoteOfDifferentAdminsDoesNotDeadlock exercises the
+// invariant lockUserAndAdmins exists to protect: two transactions targeting
+// two different admins at the same time must serialise on PostgreSQL's row
+// locks, not deadlock. Before the fix, each transaction locked its own target
+// row first and only then tried to lock the whole admin set, so Tx1 (waiting
+// on B's row) and Tx2 (waiting on A's row) could form a lock cycle that
+// PostgreSQL breaks by aborting one side with `deadlock detected` (40P01) —
+// an error this package never expected and surfaced to callers as a generic
+// failure instead of ErrLastAdmin.
+func TestConcurrentDemoteOfDifferentAdminsDoesNotDeadlock(t *testing.T) {
+	ctx := context.Background()
+	st := openMigrated(t)
+
+	adminA, err := st.CreateUser(ctx, "admin-a@example.com", "hash", "admin")
+	if err != nil {
+		t.Fatalf("CreateUser admin A: %v", err)
+	}
+	adminB, err := st.CreateUser(ctx, "admin-b@example.com", "hash", "admin")
+	if err != nil {
+		t.Fatalf("CreateUser admin B: %v", err)
+	}
+
+	var (
+		wg      sync.WaitGroup
+		results [2]error
+	)
+	start := make(chan struct{})
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		results[0] = st.UpdateUser(ctx, adminA, "viewer", "")
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		results[1] = st.UpdateUser(ctx, adminB, "viewer", "")
+	}()
+	close(start)
+	wg.Wait()
+
+	var (
+		nilCount       int
+		lastAdminCount int
+	)
+	for _, err := range results {
+		switch {
+		case err == nil:
+			nilCount++
+		case errors.Is(err, store.ErrLastAdmin):
+			lastAdminCount++
+		default:
+			t.Fatalf("unexpected error from concurrent demote (deadlock or other regression): %v", err)
+		}
+	}
+	if nilCount != 1 || lastAdminCount != 1 {
+		t.Fatalf("results = %v, want exactly one nil and one ErrLastAdmin", results)
+	}
+
+	users, err := st.ListUsers(ctx)
+	if err != nil {
+		t.Fatalf("ListUsers: %v", err)
+	}
+	admins := 0
+	for _, u := range users {
+		if u.Role == "admin" {
+			admins++
+		}
+	}
+	if admins != 1 {
+		t.Errorf("admins remaining = %d, want 1", admins)
 	}
 }
 

@@ -188,25 +188,50 @@ func (s *Store) DeleteUser(ctx context.Context, id, actorID int64) error {
 // reports the target's current role and how many admins exist. Taking the locks
 // before counting is what makes "the last admin" a safe check: two concurrent
 // demotions serialise instead of both seeing two admins and both succeeding.
+//
+// All of that locking happens in a single statement, rows ordered by id. A
+// second, separate FOR UPDATE statement over an overlapping row set is what
+// creates a deadlock: if Tx1 (targeting admin A) and Tx2 (targeting admin B)
+// each lock their own target row first and only then try to lock the full
+// admin set, Tx1 ends up waiting on B's row (held by Tx2) while Tx2 waits on
+// A's row (held by Tx1) — a cycle PostgreSQL can only resolve by aborting one
+// side with `deadlock detected` (SQLSTATE 40P01). Locking every row this
+// function needs in one ordered statement makes that cycle impossible: both
+// transactions request the same rows in the same order, so one simply waits
+// for the other instead of each holding what the other wants.
 func lockUserAndAdmins(ctx context.Context, tx pgx.Tx, id int64) (role string, admins int, err error) {
-	err = tx.QueryRow(ctx,
-		`SELECT role FROM app_users WHERE id = $1 FOR UPDATE`, id,
-	).Scan(&role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", 0, ErrUserNotFound
-	}
+	rows, err := tx.Query(ctx, `
+		SELECT id, role FROM app_users
+		WHERE id = $1 OR role = 'admin'
+		ORDER BY id
+		FOR UPDATE`, id)
 	if err != nil {
 		return "", 0, err
 	}
+	defer rows.Close()
 
-	// FOR UPDATE cannot sit alongside an aggregate at the same query level, so
-	// the lock is taken in a subquery and counted outside it.
-	if err = tx.QueryRow(ctx,
-		`SELECT count(*) FROM (
-			SELECT id FROM app_users WHERE role = 'admin' FOR UPDATE
-		 ) locked`,
-	).Scan(&admins); err != nil {
+	found := false
+	for rows.Next() {
+		var (
+			rowID   int64
+			rowRole string
+		)
+		if err := rows.Scan(&rowID, &rowRole); err != nil {
+			return "", 0, err
+		}
+		if rowID == id {
+			found = true
+			role = rowRole
+		}
+		if rowRole == "admin" {
+			admins++
+		}
+	}
+	if err := rows.Err(); err != nil {
 		return "", 0, err
+	}
+	if !found {
+		return "", 0, ErrUserNotFound
 	}
 	return role, admins, nil
 }

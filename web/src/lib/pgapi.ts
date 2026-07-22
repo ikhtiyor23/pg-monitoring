@@ -7,6 +7,7 @@
 
 import { api } from "./api";
 import type {
+  AppUser,
   AuditEntry,
   DatabaseInfo,
   DuplicateIndexGroup,
@@ -15,6 +16,7 @@ import type {
   IndexInfo,
   ReplicationResponse,
   ReplicationSlot,
+  Role,
   Session,
   BlockingResponse,
   Setting,
@@ -109,3 +111,22 @@ export const getAudit = (targetId?: number, limit = 100) => {
   if (targetId !== undefined) q.set("target", String(targetId));
   return api<AuditEntry[]>(`/audit?${q.toString()}`);
 };
+
+// --- P7b: user management (admin only) --------------------------------------
+
+export const listUsers = () => api<AppUser[]>("/users");
+
+export const createUser = (email: string, password: string, role: Role) =>
+  api<AppUser>("/users", {
+    method: "POST",
+    body: JSON.stringify({ email, password, role }),
+  });
+
+export const updateUser = (id: number, role: Role, password?: string) =>
+  api<void>(`/users/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({ role, password: password ?? "" }),
+  });
+
+export const deleteUser = (id: number) =>
+  api<void>(`/users/${id}`, { method: "DELETE" });

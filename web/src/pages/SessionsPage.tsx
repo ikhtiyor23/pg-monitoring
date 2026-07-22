@@ -5,6 +5,7 @@ import { cancelBackend, getBlocking, getSessions, terminateBackend } from "../li
 import type { BlockNode, Session, SignalResult } from "../lib/types";
 import { humanDuration, truncateQuery } from "../lib/format";
 import { handleAuthError } from "../auth/RequireAuth";
+import { useMe } from "../auth/useMe";
 import { DataTable } from "../components/DataTable";
 import type { Column } from "../components/DataTable";
 import { Modal } from "../components/Modal";
@@ -35,6 +36,7 @@ interface PendingSignal {
 export function SessionsPage() {
   const { targetId, targets, targetsQuery, select } = useSelectedTarget();
   const queryClient = useQueryClient();
+  const { can } = useMe();
 
   const [pending, setPending] = useState<PendingSignal | null>(null);
   const [signalError, setSignalError] = useState<string | null>(null);
@@ -142,24 +144,25 @@ export function SessionsPage() {
       key: "actions",
       header: "",
       align: "right",
-      render: (s) => (
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            className={btnGhost}
-            onClick={() => askSignal(s.pid, "cancel")}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={btnGhost}
-            onClick={() => askSignal(s.pid, "terminate")}
-          >
-            Terminate
-          </button>
-        </div>
-      ),
+      render: (s) =>
+        can("operator") && (
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className={btnGhost}
+              onClick={() => askSignal(s.pid, "cancel")}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={btnGhost}
+              onClick={() => askSignal(s.pid, "terminate")}
+            >
+              Terminate
+            </button>
+          </div>
+        ),
     },
   ];
 
@@ -198,7 +201,13 @@ export function SessionsPage() {
         ) : (
           <ul className="mt-3 space-y-3">
             {blocking!.roots.map((n) => (
-              <BlockTree key={n.pid} node={n} depth={0} onSignal={askSignal} />
+              <BlockTree
+                key={n.pid}
+                node={n}
+                depth={0}
+                onSignal={askSignal}
+                canSignal={can("operator")}
+              />
             ))}
           </ul>
         )}
@@ -274,14 +283,18 @@ export function SessionsPage() {
 }
 
 // BlockTree renders one blocker and, recursively, everything waiting on it.
+// canSignal is passed down rather than calling useMe() here, since this
+// component recurses and the role does not change between levels.
 function BlockTree({
   node,
   depth,
   onSignal,
+  canSignal,
 }: {
   node: BlockNode;
   depth: number;
   onSignal: (pid: number, action: "cancel" | "terminate") => void;
+  canSignal: boolean;
 }) {
   return (
     <li style={{ marginLeft: depth * 20 }}>
@@ -295,7 +308,7 @@ function BlockTree({
         >
           {truncateQuery(node.query, 90)}
         </code>
-        {depth === 0 && (
+        {depth === 0 && canSignal && (
           <button
             type="button"
             className={btnGhost}
@@ -313,6 +326,7 @@ function BlockTree({
               node={child}
               depth={depth + 1}
               onSignal={onSignal}
+              canSignal={canSignal}
             />
           ))}
         </ul>

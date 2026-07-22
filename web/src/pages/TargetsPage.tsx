@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
 import type { Target, TestResult } from "../lib/types";
 import { handleAuthError } from "../auth/RequireAuth";
+import { useMe } from "../auth/useMe";
 import { Modal } from "../components/Modal";
 import { StatusPill } from "../components/StatusPill";
 import {
@@ -40,6 +41,7 @@ const emptyForm: TargetForm = {
 
 export function TargetsPage() {
   const queryClient = useQueryClient();
+  const { can } = useMe();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Target | null>(null); // null = create
@@ -185,9 +187,11 @@ export function TargetsPage() {
     <div>
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold tracking-tight">Targets</h1>
-        <button type="button" className={btnPrimary} onClick={openCreate}>
-          + Add target
-        </button>
+        {can("admin") && (
+          <button type="button" className={btnPrimary} onClick={openCreate}>
+            + Add target
+          </button>
+        )}
       </div>
 
       <div className="mt-6 overflow-x-auto rounded-lg border border-white/10">
@@ -248,39 +252,41 @@ export function TargetsPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-col items-end gap-1">
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          className={btnGhost}
-                          onClick={() => testRow(t)}
-                          disabled={rowTesting[t.id]}
-                        >
-                          {rowTesting[t.id] ? (
-                            <span className="inline-flex items-center gap-1">
-                              <Spinner /> Testing…
-                            </span>
-                          ) : (
-                            "Test"
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className={btnGhost}
-                          onClick={() => openEdit(t)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className={btnGhost}
-                          onClick={() => {
-                            setDeleteError(null);
-                            setConfirmDelete(t);
-                          }}
-                        >
-                          Delete
-                        </button>
-                      </div>
+                      {can("admin") && (
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            className={btnGhost}
+                            onClick={() => testRow(t)}
+                            disabled={rowTesting[t.id]}
+                          >
+                            {rowTesting[t.id] ? (
+                              <span className="inline-flex items-center gap-1">
+                                <Spinner /> Testing…
+                              </span>
+                            ) : (
+                              "Test"
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className={btnGhost}
+                            onClick={() => openEdit(t)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className={btnGhost}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setConfirmDelete(t);
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
                       {test && (
                         <div
                           className={`text-xs ${

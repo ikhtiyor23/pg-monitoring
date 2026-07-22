@@ -37,6 +37,24 @@ export interface Health {
 export interface LoginResponse {
   token: string;
   email: string;
+  role: Role;
+}
+
+export type Role = "viewer" | "operator" | "admin";
+
+export interface Me {
+  id: number;
+  email: string;
+  role: Role;
+}
+
+// An application user as returned by /api/users. Named AppUser rather than
+// User to keep it distinct from the monitored database's users.
+export interface AppUser {
+  id: number;
+  email: string;
+  role: Role;
+  created_at: string;
 }
 
 export interface TestResult {

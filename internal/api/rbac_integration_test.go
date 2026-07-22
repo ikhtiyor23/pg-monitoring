@@ -110,11 +110,20 @@ func TestRolesGateWrites(t *testing.T) {
 		// before the handler runs, so the 403 does not depend on the body.
 		{"viewer creates a target", "POST", "/api/targets", viewer, `{"name":"x"}`, http.StatusForbidden},
 		{"operator creates a target", "POST", "/api/targets", operator, `{"name":"x"}`, http.StatusForbidden},
+		{"viewer updates a target", "PUT", "/api/targets/1", viewer, `{"name":"x"}`, http.StatusForbidden},
+		{"operator updates a target", "PUT", "/api/targets/1", operator, `{"name":"x"}`, http.StatusForbidden},
+		{"viewer deletes a target", "DELETE", "/api/targets/1", viewer, "", http.StatusForbidden},
+		{"operator deletes a target", "DELETE", "/api/targets/1", operator, "", http.StatusForbidden},
+		{"viewer tests an existing target", "POST", "/api/targets/1/test", viewer, "", http.StatusForbidden},
+		{"operator tests an existing target", "POST", "/api/targets/1/test", operator, "", http.StatusForbidden},
+		{"viewer tests an unsaved target", "POST", "/api/targets/test", viewer, `{"host":"x"}`, http.StatusForbidden},
+		{"operator tests an unsaved target", "POST", "/api/targets/test", operator, `{"host":"x"}`, http.StatusForbidden},
 
 		// Terminating a backend is operator-and-above. Target 1 does not
 		// exist, so an authorised caller gets past the role gate and fails
 		// later — anything other than 403 proves the gate let them through.
 		{"viewer terminates", "POST", "/api/targets/1/sessions/123/terminate", viewer, "", http.StatusForbidden},
+		{"viewer cancels", "POST", "/api/targets/1/sessions/123/cancel", viewer, "", http.StatusForbidden},
 		{"viewer resets statements", "POST", "/api/targets/1/statements/reset", viewer, "", http.StatusForbidden},
 
 		// EXPLAIN ANALYZE is refused for a viewer by the handler's own check.
@@ -142,11 +151,67 @@ func TestOperatorPassesTheRoleGate(t *testing.T) {
 	h, st := newTestAPI(t)
 	operator := tokenFor(t, st, "operator@example.com", "operator")
 
-	// Target 1 does not exist, so this cannot succeed — but it must fail for
-	// that reason rather than on the role, which is the whole point.
-	w := do(t, h, "POST", "/api/targets/1/sessions/123/terminate", operator, "")
-	if w.Code == http.StatusForbidden {
-		t.Errorf("operator was refused by the role gate: %s", w.Body.String())
+	// Target 1 does not exist, so none of these can succeed — but each must
+	// fail for that reason rather than on the role, which is the whole
+	// point: a suite that only checks refusals cannot detect an
+	// operator-gated route that was mounted on the wrong router (i.e. never
+	// gated at all), since an ungated route would also let the operator
+	// through and this assertion would not notice. Asserting "not 403" here
+	// pins that the gate itself is present and passable.
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{"terminate", "POST", "/api/targets/1/sessions/123/terminate", ""},
+		{"cancel", "POST", "/api/targets/1/sessions/123/cancel", ""},
+		{"reset statements", "POST", "/api/targets/1/statements/reset", ""},
+		{"explain with analyze", "POST", "/api/targets/1/explain", `{"query":"SELECT 1","analyze":true}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := do(t, h, tt.method, tt.path, operator, tt.body)
+			if w.Code == http.StatusForbidden {
+				t.Errorf("operator was refused by the role gate: %s", w.Body.String())
+			}
+		})
+	}
+}
+
+// TestAdminPassesTheTargetGates checks the allow side of the five admin-gated
+// target routes. None of these can succeed: target 1 does not exist for the
+// update/delete/test-existing routes, and the create/test-unsaved routes
+// point at unreachable credentials. The only thing pinned here is that an
+// admin gets past the role gate — anything other than 403 proves that.
+func TestAdminPassesTheTargetGates(t *testing.T) {
+	h, st := newTestAPI(t)
+	admin := tokenFor(t, st, "admin@example.com", "admin")
+
+	// Order matters: "create" is last so that, when it runs, it does not
+	// hand target id 1 to the earlier subtests and invalidate the "target
+	// does not exist" premise they rely on.
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{"update", "PUT", "/api/targets/1", `{"name":"x"}`},
+		{"delete", "DELETE", "/api/targets/1", ""},
+		{"test existing", "POST", "/api/targets/1/test", ""},
+		{"test unsaved", "POST", "/api/targets/test", `{"host":"x"}`},
+		{"create", "POST", "/api/targets", `{"name":"x"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := do(t, h, tt.method, tt.path, admin, tt.body)
+			if w.Code == http.StatusForbidden {
+				t.Errorf("admin was refused by the role gate: %s", w.Body.String())
+			}
+		})
 	}
 }
 

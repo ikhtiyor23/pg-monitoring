@@ -59,7 +59,7 @@ func loginHandler(s *store.Store, secret []byte, limiter *ratelimit.Limiter) htt
 			return
 		}
 
-		_, hash, err := s.GetUserByEmail(r.Context(), body.Email)
+		u, hash, err := s.GetUserByEmail(r.Context(), body.Email)
 		if err != nil {
 			// Same message whether the email is unknown or the password is
 			// wrong, so we do not leak which accounts exist.
@@ -79,6 +79,7 @@ func loginHandler(s *store.Store, secret []byte, limiter *ratelimit.Limiter) htt
 		httputil.WriteJSON(w, http.StatusOK, map[string]string{
 			"token": token,
 			"email": body.Email,
+			"role":  u.Role,
 		})
 	}
 }

@@ -77,7 +77,7 @@ func NewRouter(d Deps) http.Handler {
 
 		// Everything below requires a valid token.
 		r.Group(func(r chi.Router) {
-			r.Use(auth.RequireAuth(d.JWTSecret))
+			r.Use(auth.RequireAuth(d.JWTSecret, d.Store))
 			r.Route("/targets", func(r chi.Router) {
 				// P1: target CRUD + connection test.
 				targethttp.RegisterTargets(r, d.Store, d.Cipher, d.Registry)

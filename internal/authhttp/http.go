@@ -34,7 +34,7 @@ func RegisterAuth(r chi.Router, s *store.Store, secret []byte) {
 	r.Post("/login", loginHandler(s, secret, limiter))
 
 	r.Group(func(pr chi.Router) {
-		pr.Use(auth.RequireAuth(secret))
+		pr.Use(auth.RequireAuth(secret, s))
 		pr.Get("/me", meHandler())
 	})
 }
@@ -103,8 +103,11 @@ func clientKey(r *http.Request) string {
 
 func meHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		httputil.WriteJSON(w, http.StatusOK, map[string]string{
-			"email": auth.EmailFromContext(r.Context()),
+		u, _ := auth.UserFromContext(r.Context())
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{
+			"id":    u.ID,
+			"email": u.Email,
+			"role":  string(u.Role),
 		})
 	}
 }

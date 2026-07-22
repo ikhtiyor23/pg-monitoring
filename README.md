@@ -87,6 +87,20 @@ target role to be allowed to call `pg_cancel_backend` / `pg_terminate_backend`.
 - App auth uses JWT (`JWT_SECRET`); passwords hashed with bcrypt.
 - Never commit `.env`.
 
+**It has roles.** Every user carries one of `viewer`, `operator` or `admin`.
+Viewers read everything, including plain `EXPLAIN`. Operators additionally
+cancel and terminate backends, reset statement statistics and run
+`EXPLAIN ANALYZE`, which executes the statement on the target. Admins
+additionally manage targets and users. The role is read from the database on
+every request rather than carried in the token, so a demotion takes effect
+immediately instead of at the demoted user's next login. Existing installs
+upgrade with their single user as an admin.
+
+User management lives at `/api/users` and on the UI's Users page, both
+admin-only. The last admin cannot be demoted or deleted, and nobody can delete
+their own account — both are enforced inside one database transaction, so two
+concurrent demotions cannot slip past each other.
+
 ## Roadmap
 
 - **P0** ✅ Scaffold: compose, migrations, CI, skeleton api/collector/web.
@@ -102,20 +116,22 @@ target role to be allowed to call `pg_cancel_backend` / `pg_terminate_backend`.
 - **P7a** ✅ Structured logging, self-observability (System page + optional
   Prometheus endpoint), collector backoff with per-target status, integration
   test harness.
-- **Next** P7b roles (viewer/operator/admin), then P7c alerting (thresholds →
-  Slack/email/webhook). See "Not yet production-ready" below for what else is
-  missing.
+- **P7b** ✅ Roles (viewer / operator / admin) enforced from the store on every
+  request, admin-only user management, and role-aware UI.
+- **Next** P7c alerting (thresholds → Slack/email/webhook). See "Not yet
+  production-ready" below for what else is missing.
 
 ## Not yet production-ready
 
 Honest list, so nobody discovers these the hard way:
 
-- **Single app user.** No roles, so anyone who can log in can terminate
-  backends on every target. The audit trail records who did it, but nothing
-  prevents it.
-- **Integration tests cover the store and the collector, not the API surface.**
-  `go test ./... -tags integration` starts real PostgreSQL containers; the
-  per-endpoint handlers are still verified by hand.
+- **User management is not audited.** `audit_log` rows are keyed to a target,
+  and creating or demoting a user has no target. Recording user changes needs
+  the audit schema to allow a null target, which lands with the alerting work.
+- **Integration tests cover the store, the collector and the role gates, not
+  every endpoint.** `go test ./... -tags integration` starts real PostgreSQL
+  containers and drives the real router for authorization; the per-endpoint
+  response bodies are still verified by hand.
 - **Large result sets are unpaginated.** `/tables`, `/indexes` and `/settings`
   return everything the catalog has.
 
@@ -128,6 +144,8 @@ Everything below is mounted under `/api` and requires a bearer token, except
 |--------|------|---------|
 | GET    | `/health` | app liveness (store ping) |
 | POST   | `/auth/login` | exchange credentials for a JWT |
+| GET    | `/auth/me` | the caller's id, email and current role |
+| GET/POST/PUT/DELETE | `/users`, `/users/{id}` | user management (admin only) |
 | GET/POST/PUT/DELETE | `/targets`, `/targets/{id}` | target CRUD |
 | POST   | `/targets/test`, `/targets/{id}/test` | connectivity test |
 | GET    | `/targets/{id}/metrics?metric=&from=&to=&step=` | stored time series |
@@ -154,6 +172,11 @@ Everything below is mounted under `/api` and requires a bearer token, except
 | GET    | `/targets/{id}/settings?non_default=1` | pg_settings inspector |
 | GET    | `/targets/{id}/health` | derived 0-100 health score |
 | GET    | `/audit?target=&limit=` | audit trail of state-changing actions |
+
+Reads are open to any signed-in user. The write routes carry a role
+requirement: target CRUD and the connectivity tests are admin, and cancel,
+terminate, the statement-stats reset and `EXPLAIN ANALYZE` are operator. A
+caller below the required role gets a 403 — see "It has roles" above.
 
 The replication views work on a standby as well as a primary: the SQL picks its
 WAL reference point from `pg_is_in_recovery()`, and the response reports the

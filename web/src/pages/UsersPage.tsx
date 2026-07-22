@@ -4,12 +4,14 @@ import { ApiError } from "../lib/api";
 import { createUser, deleteUser, listUsers, updateUser } from "../lib/pgapi";
 import type { AppUser, Role } from "../lib/types";
 import { handleAuthError } from "../auth/RequireAuth";
+import { useMe } from "../auth/useMe";
 import { DataTable, type Column } from "../components/DataTable";
 import { Modal } from "../components/Modal";
 import {
   btnDanger,
   btnGhost,
   btnPrimary,
+  cardCls,
   inputCls,
   labelCls,
   pageTitleCls,
@@ -24,7 +26,8 @@ const roleTone = (r: Role) => (r === "admin" ? "warn" : r === "operator" ? "ok" 
 
 export function UsersPage() {
   const qc = useQueryClient();
-  const users = useQuery({ queryKey: ["users"], queryFn: listUsers });
+  const { me, can } = useMe();
+  const users = useQuery({ queryKey: ["users"], queryFn: listUsers, enabled: can("admin") });
 
   // null = the form is closed. A row = edit that user. "new" = create.
   const [editing, setEditing] = useState<AppUser | "new" | null>(null);
@@ -79,6 +82,25 @@ export function UsersPage() {
       setDeleteError(err instanceof ApiError ? err.message : "Could not delete.");
     },
   });
+
+  // The nav hides the Users entry from non-admins, but the route itself has no guard.
+  // Direct access (typed URL, bookmark, history) should not expose the UI.
+  if (!me) {
+    // Still loading user identity; show nothing to avoid flashing the page in and out.
+    return null;
+  }
+
+  if (!can("admin")) {
+    // User is signed in but not an admin; show a denial message.
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className={cardCls}>
+          <h1 className={pageTitleCls}>Admins only</h1>
+          <p className="text-sm text-white/70 mt-2">User management is limited to administrators.</p>
+        </div>
+      </div>
+    );
+  }
 
   const columns: Column<AppUser>[] = [
     { key: "email", header: "Email", render: (u) => u.email },

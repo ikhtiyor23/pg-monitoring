@@ -14,11 +14,9 @@ import (
 // without a database.
 type fakeLookup struct {
 	roles map[string]string
-	calls int
 }
 
 func (f *fakeLookup) LookupUser(_ context.Context, email string) (int64, string, error) {
-	f.calls++
 	role, ok := f.roles[email]
 	if !ok {
 		return 0, "", store.ErrUserNotFound
@@ -77,6 +75,29 @@ func TestRequireAuthRejectsAUserDeletedSinceLogin(t *testing.T) {
 	// caller has no identity at all any more.
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("status = %d, want 401", w.Code)
+	}
+}
+
+func TestRequireAuthRejectsAnUnparseableRole(t *testing.T) {
+	secret := []byte("test-secret")
+	// A corrupted or legacy database row holds a role value the code does not
+	// recognize. RequireAuth must fail closed and deny the request rather than
+	// granting some default level of access.
+	lookup := &fakeLookup{roles: map[string]string{"corrupted@example.com": "not-a-role"}}
+
+	var seen User
+	h := RequireAuth(secret, lookup)(okHandler(&seen))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, requestWithToken(t, secret, "corrupted@example.com"))
+
+	// The token is valid and the account exists, but its role is unrecognized.
+	// That is a 401: we cannot authenticate a principal with no valid role.
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", w.Code)
+	}
+	// Verify the handler was not called.
+	if seen.Email != "" {
+		t.Errorf("handler was called with %+v, should not have been called", seen)
 	}
 }
 

@@ -85,7 +85,7 @@ func RequireRole(min Role) func(http.Handler) http.Handler {
 					"this action requires the "+string(min)+" role")
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(r.Context()))
+			next.ServeHTTP(w, r)
 		})
 	}
 }

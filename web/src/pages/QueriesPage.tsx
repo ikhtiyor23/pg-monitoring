@@ -5,6 +5,7 @@ import { explain, getStatements, resetStatements } from "../lib/pgapi";
 import type { Statement } from "../lib/types";
 import { humanMillis, humanNumber, truncateQuery } from "../lib/format";
 import { handleAuthError } from "../auth/RequireAuth";
+import { useMe } from "../auth/useMe";
 import { DataTable } from "../components/DataTable";
 import type { Column } from "../components/DataTable";
 import { Modal } from "../components/Modal";
@@ -28,6 +29,7 @@ const LIMITS = [20, 50, 100, 200];
 export function QueriesPage() {
   const { targetId, targets, targetsQuery, select } = useSelectedTarget();
   const queryClient = useQueryClient();
+  const { can } = useMe();
 
   const [limit, setLimit] = useState(50);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -159,16 +161,18 @@ export function QueriesPage() {
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            className={btnGhost}
-            onClick={() => {
-              setResetError(null);
-              setConfirmReset(true);
-            }}
-          >
-            Reset stats
-          </button>
+          {can("operator") && (
+            <button
+              type="button"
+              className={btnGhost}
+              onClick={() => {
+                setResetError(null);
+                setConfirmReset(true);
+              }}
+            >
+              Reset stats
+            </button>
+          )}
           <TargetPicker targets={targets} value={targetId} onChange={select} />
         </div>
       </div>
@@ -202,6 +206,8 @@ export function QueriesPage() {
             <input
               type="checkbox"
               checked={analyze}
+              disabled={!can("operator")}
+              title={can("operator") ? undefined : "ANALYZE runs the statement on the target and requires the operator role"}
               onChange={(e) => setAnalyze(e.target.checked)}
             />
             ANALYZE (executes the statement)

@@ -34,7 +34,7 @@ func RegisterAuth(r chi.Router, s *store.Store, secret []byte) {
 	r.Post("/login", loginHandler(s, secret, limiter))
 
 	r.Group(func(pr chi.Router) {
-		pr.Use(auth.RequireAuth(secret))
+		pr.Use(auth.RequireAuth(secret, s))
 		pr.Get("/me", meHandler())
 	})
 }
@@ -59,7 +59,7 @@ func loginHandler(s *store.Store, secret []byte, limiter *ratelimit.Limiter) htt
 			return
 		}
 
-		_, hash, err := s.GetUserByEmail(r.Context(), body.Email)
+		u, hash, err := s.GetUserByEmail(r.Context(), body.Email)
 		if err != nil {
 			// Same message whether the email is unknown or the password is
 			// wrong, so we do not leak which accounts exist.
@@ -79,6 +79,7 @@ func loginHandler(s *store.Store, secret []byte, limiter *ratelimit.Limiter) htt
 		httputil.WriteJSON(w, http.StatusOK, map[string]string{
 			"token": token,
 			"email": body.Email,
+			"role":  u.Role,
 		})
 	}
 }
@@ -102,8 +103,11 @@ func clientKey(r *http.Request) string {
 
 func meHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		httputil.WriteJSON(w, http.StatusOK, map[string]string{
-			"email": auth.EmailFromContext(r.Context()),
+		u, _ := auth.UserFromContext(r.Context())
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{
+			"id":    u.ID,
+			"email": u.Email,
+			"role":  string(u.Role),
 		})
 	}
 }

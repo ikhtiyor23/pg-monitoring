@@ -1,6 +1,8 @@
 // Thin fetch wrapper for the pg-monitoring API. Attaches the JWT (once auth
 // lands in P1) and normalizes error handling.
 
+import type { Me } from "./types";
+
 const TOKEN_KEY = "pgmon.token";
 
 export function getToken(): string | null {
@@ -47,3 +49,5 @@ export interface Health {
 }
 
 export const getHealth = () => api<Health>("/health");
+
+export const getMe = () => api<Me>("/auth/me");

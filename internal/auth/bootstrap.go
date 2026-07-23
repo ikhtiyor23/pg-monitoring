@@ -23,6 +23,6 @@ func Bootstrap(ctx context.Context, s *store.Store, email, password string) erro
 	if err != nil {
 		return err
 	}
-	_, err = s.CreateUser(ctx, email, hash)
+	_, err = s.CreateUser(ctx, email, hash, string(RoleAdmin))
 	return err
 }

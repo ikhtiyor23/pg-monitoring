@@ -25,6 +25,7 @@ import (
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
 	"github.com/ikhtiyor23/pg-monitoring/internal/target"
 	"github.com/ikhtiyor23/pg-monitoring/internal/targethttp"
+	"github.com/ikhtiyor23/pg-monitoring/internal/userhttp"
 )
 
 // Deps carries everything the HTTP layer needs.
@@ -77,7 +78,7 @@ func NewRouter(d Deps) http.Handler {
 
 		// Everything below requires a valid token.
 		r.Group(func(r chi.Router) {
-			r.Use(auth.RequireAuth(d.JWTSecret))
+			r.Use(auth.RequireAuth(d.JWTSecret, d.Store))
 			r.Route("/targets", func(r chi.Router) {
 				// P1: target CRUD + connection test.
 				targethttp.RegisterTargets(r, d.Store, d.Cipher, d.Registry)
@@ -96,6 +97,12 @@ func NewRouter(d Deps) http.Handler {
 			// target: entries outlive the targets they describe.
 			r.Route("/audit", func(r chi.Router) {
 				audithttp.RegisterAudit(r, d.Store)
+			})
+			// User management. Admin-only as a whole, so the gate lives here
+			// rather than being repeated on four routes.
+			r.Route("/users", func(r chi.Router) {
+				r.Use(auth.RequireRole(auth.RoleAdmin))
+				userhttp.RegisterUsers(r, d.Store)
 			})
 		})
 	})

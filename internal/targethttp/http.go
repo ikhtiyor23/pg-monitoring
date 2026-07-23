@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/ikhtiyor23/pg-monitoring/internal/auth"
 	"github.com/ikhtiyor23/pg-monitoring/internal/crypto"
 	"github.com/ikhtiyor23/pg-monitoring/internal/httputil"
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
@@ -59,16 +60,22 @@ type targetWithStatus struct {
 }
 
 // RegisterTargets mounts the target handlers onto r using relative routes. The
-// caller is responsible for any auth middleware and for the mount prefix.
+// caller is responsible for authentication and for the mount prefix; the write
+// routes add their own role requirement on top.
 func RegisterTargets(r chi.Router, s *store.Store, c *crypto.Cipher, reg *target.Registry) {
 	h := &handlers{s: s, c: c, reg: reg}
 
 	r.Get("/", h.list)
-	r.Post("/", h.create)
-	r.Put("/{id}", h.update)
-	r.Delete("/{id}", h.delete)
-	r.Post("/{id}/test", h.testExisting)
-	r.Post("/test", h.testUnsaved)
+
+	// Target CRUD is admin-only. The connectivity probes are grouped with it
+	// because they take or use stored credentials and report whether a host is
+	// reachable, which is not something a viewer needs.
+	admin := r.With(auth.RequireRole(auth.RoleAdmin))
+	admin.Post("/", h.create)
+	admin.Put("/{id}", h.update)
+	admin.Delete("/{id}", h.delete)
+	admin.Post("/{id}/test", h.testExisting)
+	admin.Post("/test", h.testUnsaved)
 }
 
 type handlers struct {

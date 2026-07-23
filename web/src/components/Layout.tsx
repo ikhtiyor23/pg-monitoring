@@ -1,8 +1,10 @@
 import { Outlet, NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import { HealthBadge } from "./HealthBadge";
 import { setToken } from "../lib/api";
+import { useMe } from "../auth/useMe";
+import type { Role } from "../lib/types";
 
-const nav = [
+const nav: { to: string; label: string; end: boolean; min?: Role }[] = [
   { to: "/", label: "Dashboard", end: true },
   { to: "/queries", label: "Queries", end: false },
   { to: "/schema", label: "Schema", end: false },
@@ -10,10 +12,12 @@ const nav = [
   { to: "/server", label: "Server", end: false },
   { to: "/targets", label: "Targets", end: false },
   { to: "/system", label: "System", end: false },
+  { to: "/users", label: "Users", end: false, min: "admin" },
 ];
 
 export function Layout() {
   const navigate = useNavigate();
+  const { me, can } = useMe();
   // Carry the selected target across pages so switching views keeps context.
   const [params] = useSearchParams();
   const target = params.get("target");
@@ -30,22 +34,29 @@ export function Layout() {
         <div className="text-lg font-semibold mb-4 tracking-tight">
           pg<span className="text-emerald-400">·</span>monitoring
         </div>
-        {nav.map((n) => (
-          <NavLink
-            key={n.to}
-            to={`${n.to}${suffix}`}
-            end={n.end}
-            className={({ isActive }) =>
-              `px-3 py-2 rounded-md text-sm transition-colors ${
-                isActive ? "bg-white/10 text-white" : "text-white/60 hover:bg-white/5"
-              }`
-            }
-          >
-            {n.label}
-          </NavLink>
-        ))}
+        {nav
+          .filter((n) => !n.min || can(n.min))
+          .map((n) => (
+            <NavLink
+              key={n.to}
+              to={`${n.to}${suffix}`}
+              end={n.end}
+              className={({ isActive }) =>
+                `px-3 py-2 rounded-md text-sm transition-colors ${
+                  isActive ? "bg-white/10 text-white" : "text-white/60 hover:bg-white/5"
+                }`
+              }
+            >
+              {n.label}
+            </NavLink>
+          ))}
         <div className="mt-auto pt-4 flex flex-col gap-3">
           <HealthBadge />
+          {me && (
+            <div className="px-3 text-xs text-white/40">
+              {me.email} · {me.role}
+            </div>
+          )}
           <button
             type="button"
             onClick={logout}

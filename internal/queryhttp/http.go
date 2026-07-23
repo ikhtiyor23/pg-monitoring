@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ikhtiyor23/pg-monitoring/internal/audit"
+	"github.com/ikhtiyor23/pg-monitoring/internal/auth"
 	"github.com/ikhtiyor23/pg-monitoring/internal/httputil"
 	"github.com/ikhtiyor23/pg-monitoring/internal/pgstat"
 	"github.com/ikhtiyor23/pg-monitoring/internal/store"
@@ -33,7 +34,11 @@ const defaultStatementsLimit = 50
 func RegisterQueries(r chi.Router, s *store.Store, reg *target.Registry) {
 	h := &handlers{s: s, reg: reg, audit: audit.New(s)}
 	r.Get("/{id}/statements", h.statements)
-	r.Post("/{id}/statements/reset", h.reset)
+	// Discarding pg_stat_statements throws away history everyone else is
+	// reading, so it is an operator action.
+	r.With(auth.RequireRole(auth.RoleOperator)).Post("/{id}/statements/reset", h.reset)
+	// EXPLAIN is a viewer action; EXPLAIN ANALYZE executes the statement on the
+	// target, so the handler checks the role once it has parsed the body.
 	r.Post("/{id}/explain", h.explain)
 }
 
@@ -207,13 +212,25 @@ func sanitizeExplainQuery(raw string) (string, bool) {
 }
 
 func (h *handlers) explain(w http.ResponseWriter, r *http.Request) {
-	id, ok := parseID(w, r)
-	if !ok {
-		return
-	}
-
 	var body explainBody
 	if !httputil.DecodeJSON(w, r, &body) {
+		return
+	}
+	// EXPLAIN ANALYZE executes the statement on the monitored database, so it
+	// is an operator action. Plain EXPLAIN only plans, and stays open to
+	// viewers. The flag arrives in the body, which is why middleware cannot
+	// make this call.
+	if body.Analyze {
+		u, ok := auth.UserFromContext(r.Context())
+		if !ok || !u.Role.AtLeast(auth.RoleOperator) {
+			httputil.WriteErr(w, http.StatusForbidden,
+				"EXPLAIN ANALYZE executes the statement on the target and requires the operator role")
+			return
+		}
+	}
+
+	id, ok := parseID(w, r)
+	if !ok {
 		return
 	}
 

@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ikhtiyor23/pg-monitoring/internal/audit"
+	"github.com/ikhtiyor23/pg-monitoring/internal/auth"
 	"github.com/ikhtiyor23/pg-monitoring/internal/httputil"
 	"github.com/ikhtiyor23/pg-monitoring/internal/pgconv"
 	"github.com/ikhtiyor23/pg-monitoring/internal/pgstat"
@@ -37,8 +38,11 @@ func RegisterSessions(r chi.Router, s *store.Store, reg *target.Registry) {
 	h := &handlers{s: s, reg: reg, audit: audit.New(s)}
 	r.Get("/{id}/sessions", h.sessions)
 	r.Get("/{id}/blocking", h.blocking)
-	r.Post("/{id}/sessions/{pid}/cancel", h.cancel)
-	r.Post("/{id}/sessions/{pid}/terminate", h.terminate)
+
+	// Cancelling and terminating change what the monitored database is doing.
+	op := r.With(auth.RequireRole(auth.RoleOperator))
+	op.Post("/{id}/sessions/{pid}/cancel", h.cancel)
+	op.Post("/{id}/sessions/{pid}/terminate", h.terminate)
 }
 
 type handlers struct {
